@@ -1,4 +1,4 @@
-﻿// 小さな試験のしくみ：test(name, fn)・assertEqual・assertClose。fn は async でもよい
+// 小さな試験のしくみ：test(name, fn)・assertEqual・assertClose。fn は async でもよい
 const tests = [];
 let notes = [];
 
