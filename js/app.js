@@ -598,3 +598,8 @@ el.presetName.addEventListener('keydown', (e) => {
 });
 document.getElementById('deleteOk').addEventListener('click', confirmDelete);
 document.getElementById('deleteCancel').addEventListener('click', closeDeleteDialog);
+
+// 電波が無くても開けるように、アプリのファイルを端末に保存する仕組み（sw.js）を登録する
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(() => { /* 登録できなくても、ふつうに使える */ });
+}

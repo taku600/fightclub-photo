@@ -12,7 +12,7 @@
     import { runAll } from './harness.js';
     const out = document.getElementById('result');
     try {
-      const files = ['harness.test.js', 'params.test.js', 'grader.test.js', 'jpeg.test.js', 'exif.test.js', 'export.test.js', 'presets.test.js', 'app.test.js'];
+      const files = ['harness.test.js', 'params.test.js', 'grader.test.js', 'jpeg.test.js', 'exif.test.js', 'export.test.js', 'presets.test.js', 'sw.test.js', 'app.test.js'];
       for (const f of files) await import('./' + f);
       await runAll(out);
     } catch (e) {
