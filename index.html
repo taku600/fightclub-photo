@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <title>FIGHT CLUB</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <section class="photo" id="photoArea">
+      <canvas id="preview" class="preview" hidden></canvas>
+      <p class="placeholder" id="placeholder">写真を選んでください</p>
+    </section>
+
+    <section class="controls">
+      <div class="presets" role="group" aria-label="プリセット">
+        <button type="button" class="preset" id="presetFightClub" disabled>FIGHT CLUB</button>
+      </div>
+
+      <p class="status" id="status" aria-live="polite"></p>
+
+      <div class="actions">
+        <label class="button" id="pickLabel" for="fileInput">写真を選ぶ</label>
+        <input type="file" id="fileInput" accept="image/*" hidden>
+        <button type="button" class="button primary" id="saveButton" disabled>保存</button>
+        <button type="button" class="button primary" id="shareButton" hidden>共有</button>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+# 試験のときに作る大きな画像と結果（公開しない）
+tests/fixtures/big_*.jpg
+tests/out/
+__pycache__/

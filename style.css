@@ -1,0 +1,136 @@
+/* 映画っぽい暗めの画面：黒背景・細いフォント・色は控えめ */
+:root {
+  --bg: #000;
+  --fg: #d8d8d2;
+  --dim: #7a7a74;
+  --line: #2a2a28;
+  --accent: #b9c4b0;
+  font-family: -apple-system, "Helvetica Neue", "Hiragino Sans", "Hiragino Kaku Gothic ProN",
+    "Yu Gothic UI", "Segoe UI", sans-serif;
+  font-weight: 300;
+  color: var(--fg);
+  background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  overscroll-behavior: none;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+
+/* 上：写真 */
+.photo {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.preview {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.preview[hidden] { display: none; }
+
+.placeholder {
+  margin: 0;
+  color: var(--dim);
+  font-weight: 200;
+  letter-spacing: 0.08em;
+}
+
+/* 下：プリセットと操作 */
+.controls {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--line);
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+}
+
+.presets {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.preset {
+  flex: 0 0 auto;
+  font: inherit;
+  font-weight: 300;
+  letter-spacing: 0.18em;
+  color: var(--fg);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+
+.preset[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.preset:disabled { color: var(--dim); cursor: default; }
+
+.status {
+  min-height: 1.4em;
+  margin: 10px 0;
+  font-size: 13px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  gap: 12px;
+}
+
+.button {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  font: inherit;
+  font-weight: 300;
+  letter-spacing: 0.12em;
+  color: var(--fg);
+  background: #0d0d0c;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  cursor: pointer;
+  text-align: center;
+}
+
+.button.primary { border-color: #4a5246; }
+.button[hidden] { display: none; }
+.button:disabled,
+.button[aria-disabled="true"] {
+  color: var(--dim);
+  border-color: var(--line);
+  cursor: default;
+  pointer-events: none;
+}
