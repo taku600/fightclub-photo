@@ -95,9 +95,111 @@ html, body {
 
 .preset:disabled { color: var(--dim); cursor: default; }
 
+/* 調整の種類（タブ） */
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-top: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar { display: none; }
+
+.tab, .chip {
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 300;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  padding: 6px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tab[aria-selected="true"], .chip[aria-pressed="true"] {
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+}
+
+/* スライダー：高さを決めておき、タブを替えても写真の大きさが変わらないようにする */
+.sliders {
+  height: 200px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-top: 6px;
+  padding-right: 2px;
+}
+.group[hidden], .slider[hidden] { display: none; }
+
+.hsl-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-bottom: 2px;
+}
+
+.slider {
+  padding: 4px 0;
+}
+.slider label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--dim);
+  letter-spacing: 0.04em;
+}
+.slider .value {
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  background: transparent;
+  touch-action: pan-y;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 1px;
+  background: #4a4a46;
+}
+input[type="range"]::-moz-range-track {
+  height: 1px;
+  background: #4a4a46;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -9px;
+  border-radius: 50%;
+  background: var(--fg);
+  border: 0;
+}
+input[type="range"]::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--fg);
+  border: 0;
+}
+input[type="range"]:disabled::-webkit-slider-thumb { background: #3a3a37; }
+input[type="range"]:disabled::-moz-range-thumb { background: #3a3a37; }
+
 .status {
-  min-height: 1.4em;
-  margin: 10px 0;
+  min-height: 2.8em;   /* 2行まで。長い知らせでも下のボタンが動かないように */
+  margin: 8px 0;
+  line-height: 1.4;
   font-size: 13px;
   color: var(--dim);
   overflow-wrap: anywhere;

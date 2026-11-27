@@ -139,6 +139,8 @@ export function createGrader(canvas) {
   return {
     get width() { return width; },
     get height() { return height; },
+    // この端末の GPU が扱える幅・高さの上限（画素）
+    get maxSize() { return maxTex; },
 
     // 色を当てる元の画像（描画先の大きさは元と同じになる）
     setSource(source) {

@@ -1,16 +1,36 @@
 // 画面の操作をつなぐだけ（計算は持たない）
-import { NEUTRAL, FIGHT_CLUB } from './params.js';
+import { PARAMS, NEUTRAL, BUILTIN_PRESETS } from './params.js';
 import { createGrader } from './grader.js';
 import { exportFullRes } from './export.js';
 
 const PREVIEW_LONG_SIDE = 2048;
 
+// スライダーのグループ（画面のタブ）。HSL は色ごとに切り替える
+const HSL_COLORS = [
+  ['Red', '赤'], ['Orange', 'オレンジ'], ['Yellow', '黄'],
+  ['Green', '緑'], ['Cyan', 'シアン'], ['Blue', '青'],
+];
+const GROUPS = [
+  { id: 'basic', label: '基本', keys: ['exposure', 'contrast', 'blacks', 'whites'] },
+  { id: 'color', label: '色', keys: ['temperature', 'tint', 'saturation', 'vibrance'] },
+  { id: 'grading', label: 'カラーグレーディング', keys: ['shadowHue', 'shadowAmount', 'highlightHue', 'highlightAmount'] },
+  { id: 'hsl', label: 'HSL', keys: HSL_COLORS.flatMap(([c]) => [`hsl${c}_hue`, `hsl${c}_sat`, `hsl${c}_lum`]) },
+  { id: 'effects', label: '効果', keys: ['vignette', 'grainAmount', 'grainSize'] },
+];
+// どのグループにも入っていない key があれば「基本」に入れる（スライダーが無くならないように）
+for (const p of PARAMS) {
+  if (!GROUPS.some((g) => g.keys.includes(p.key))) GROUPS[0].keys.push(p.key);
+}
+
 const el = {
+  photo: document.getElementById('photoArea'),
   preview: document.getElementById('preview'),
   placeholder: document.getElementById('placeholder'),
   fileInput: document.getElementById('fileInput'),
   pickLabel: document.getElementById('pickLabel'),
-  presetFightClub: document.getElementById('presetFightClub'),
+  presets: document.getElementById('presets'),
+  groupTabs: document.getElementById('groupTabs'),
+  sliders: document.getElementById('sliders'),
   saveButton: document.getElementById('saveButton'),
   shareButton: document.getElementById('shareButton'),
   status: document.getElementById('status'),
@@ -23,14 +43,23 @@ const state = {
   fileBuffer: null,   // 元のファイルの中身（撮影日時を読むため）
   fileName: '',
   params: { ...NEUTRAL },
-  preset: null,
+  preset: null,       // 選んでいるプリセットの名前（スライダーを動かすと外れる）
   scale: 1,
   busy: false,        // 読み込み中・保存の準備中
   output: null,       // 保存の準備ができた写真（File）
+  renderQueued: false,
 };
+
+const sliderInputs = new Map();   // key → input
 
 function setStatus(text) {
   el.status.textContent = text;
+}
+
+// エラーの知らせ：このアプリが書いた日本語の文だけを出す（ブラウザーの英語のエラー文は出さない）
+function friendly(e, fallback) {
+  const msg = e && e.message ? String(e.message) : '';
+  return /[぀-ヿ一-鿿]/.test(msg) ? msg : fallback;
 }
 
 function getGrader() {
@@ -49,19 +78,189 @@ function renderPreview() {
   });
 }
 
-// 処理中は［保存］［写真を選ぶ］［FIGHT CLUB］を押せなくする（二重に走らないため）
+// スライダーを続けて動かしても、描き直しは画面の1こまに1回にまとめる
+function scheduleRender() {
+  if (state.renderQueued) return;
+  state.renderQueued = true;
+  requestAnimationFrame(() => {
+    state.renderQueued = false;
+    renderPreview();
+  });
+}
+
+// ---- スライダー ----
+
+function formatValue(def, v) {
+  const decimals = def.step >= 1 ? 0 : def.step >= 0.1 ? 1 : 2;
+  let s = Number(v).toFixed(decimals);
+  if (def.min < 0 && v > 0) s = '+' + s;
+  if (/Hue$|_hue$/.test(def.key)) s += '°';
+  return s;
+}
+
+function buildSliders() {
+  const defs = new Map(PARAMS.map((p) => [p.key, p]));
+  for (const g of GROUPS) {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'tab';
+    tab.dataset.group = g.id;
+    tab.setAttribute('role', 'tab');
+    tab.textContent = g.label;
+    tab.addEventListener('click', () => showGroup(g.id));
+    el.groupTabs.appendChild(tab);
+
+    const box = document.createElement('div');
+    box.className = 'group';
+    box.dataset.group = g.id;
+    box.setAttribute('role', 'tabpanel');
+
+    if (g.id === 'hsl') {
+      const colors = document.createElement('div');
+      colors.className = 'hsl-colors';
+      colors.id = 'hslColors';
+      for (const [c, name] of HSL_COLORS) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip';
+        b.dataset.color = c;
+        b.textContent = name;
+        b.addEventListener('click', () => showHslColor(c));
+        colors.appendChild(b);
+      }
+      box.appendChild(colors);
+    }
+
+    for (const key of g.keys) {
+      const def = defs.get(key);
+      if (!def) continue;
+      const row = document.createElement('div');
+      row.className = 'slider';
+      row.dataset.key = key;
+      const m = /^hsl([A-Za-z]+)_/.exec(key);
+      if (m) row.dataset.color = m[1];
+
+      const label = document.createElement('label');
+      label.htmlFor = `s-${key}`;
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = def.label;
+      const value = document.createElement('span');
+      value.className = 'value';
+      value.textContent = formatValue(def, def.neutral);
+      label.append(name, value);
+
+      const input = document.createElement('input');
+      input.type = 'range';
+      input.id = `s-${key}`;
+      input.dataset.key = key;
+      input.min = String(def.min);
+      input.max = String(def.max);
+      input.step = String(def.step);
+      input.value = String(def.neutral);
+      input.disabled = true;
+      input.addEventListener('input', () => {
+        const v = Number(input.value);
+        state.params[key] = v;
+        value.textContent = formatValue(def, v);
+        selectPreset(null);
+        clearOutput();   // 色を変えたら、前に準備した保存用の写真は使わない
+        scheduleRender();
+      });
+
+      row.append(label, input);
+      box.appendChild(row);
+      sliderInputs.set(key, input);
+    }
+    el.sliders.appendChild(box);
+  }
+  showGroup(GROUPS[0].id);
+  showHslColor(HSL_COLORS[0][0]);
+}
+
+function showGroup(id) {
+  for (const t of el.groupTabs.querySelectorAll('[data-group]')) {
+    t.setAttribute('aria-selected', t.dataset.group === id ? 'true' : 'false');
+  }
+  for (const box of el.sliders.querySelectorAll('.group')) box.hidden = box.dataset.group !== id;
+}
+
+function showHslColor(c) {
+  for (const b of el.sliders.querySelectorAll('#hslColors [data-color]')) {
+    b.setAttribute('aria-pressed', b.dataset.color === c ? 'true' : 'false');
+  }
+  for (const row of el.sliders.querySelectorAll('.slider[data-color]')) row.hidden = row.dataset.color !== c;
+}
+
+// スライダーの位置と値の表示を state.params に合わせる
+function syncSliders() {
+  const defs = new Map(PARAMS.map((p) => [p.key, p]));
+  for (const [key, input] of sliderInputs) {
+    input.value = String(state.params[key]);
+    input.closest('.slider').querySelector('.value').textContent = formatValue(defs.get(key), state.params[key]);
+  }
+}
+
+// ---- プリセット ----
+
+function allPresets() {
+  return BUILTIN_PRESETS.map((p) => ({ ...p, builtin: true }));
+}
+
+function renderPresets() {
+  el.presets.textContent = '';
+  for (const p of allPresets()) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'preset' + (p.builtin ? ' builtin' : '');
+    b.dataset.preset = p.name;
+    b.textContent = p.name;
+    b.setAttribute('aria-pressed', state.preset === p.name ? 'true' : 'false');
+    b.addEventListener('click', () => applyPreset(p));
+    el.presets.appendChild(b);
+  }
+  updateEnabled();
+}
+
+function selectPreset(name) {
+  state.preset = name;
+  for (const b of el.presets.querySelectorAll('[data-preset]')) {
+    b.setAttribute('aria-pressed', b.dataset.preset === name ? 'true' : 'false');
+  }
+}
+
+function applyPreset(p) {
+  if (state.busy || !state.image) return;
+  state.params = { ...NEUTRAL, ...p.params };
+  syncSliders();
+  selectPreset(p.name);
+  clearOutput();
+  renderPreview();
+}
+
+// ---- 押せる・押せない ----
+
+// 処理中は［保存］［写真を選ぶ］・プリセット・スライダーを押せなくする（二重に走らないため）
+function updateEnabled() {
+  const off = state.busy || !state.image;
+  el.saveButton.disabled = off;
+  el.fileInput.disabled = state.busy;
+  el.pickLabel.setAttribute('aria-disabled', state.busy ? 'true' : 'false');
+  for (const b of el.presets.querySelectorAll('button')) b.disabled = off;
+  for (const input of sliderInputs.values()) input.disabled = off;
+}
+
 function setBusy(busy) {
   state.busy = busy;
-  el.saveButton.disabled = busy || !state.image;
-  el.fileInput.disabled = busy;
-  el.pickLabel.setAttribute('aria-disabled', busy ? 'true' : 'false');
-  el.presetFightClub.disabled = busy || !state.image;
+  updateEnabled();
 }
 
 function clearOutput() {
   state.output = null;
   el.shareButton.hidden = true;
 }
+
+// ---- 写真の読み込み ----
 
 // 長い辺を 2048 画素ほどに縮めた画像を作る（これを色付けして見せる）
 function makePreviewSource(img) {
@@ -86,15 +285,26 @@ async function loadFile(file) {
   setStatus('写真を読み込み中…');
   const url = URL.createObjectURL(file);
   try {
-    const [buffer, img] = await Promise.all([
-      file.arrayBuffer(),
-      (async () => {
-        const im = new Image();
-        im.src = url;
-        await im.decode();
-        return im;
-      })(),
-    ]);
+    let img;
+    let buffer;
+    try {
+      [buffer, img] = await Promise.all([
+        file.arrayBuffer(),
+        (async () => {
+          const im = new Image();
+          im.src = url;
+          await im.decode();
+          return im;
+        })(),
+      ]);
+    } catch {
+      throw new Error('この写真は読み込めませんでした。別の写真を選んでください');
+    }
+    // とても横長・縦長の写真（パノラマなど）は、この端末の GPU で扱えないので対象外
+    const max = getGrader().maxSize;
+    if (img.naturalWidth > max || img.naturalHeight > max) {
+      throw new Error(`この写真は大きすぎて扱えません（${img.naturalWidth}×${img.naturalHeight}。この端末では幅・高さ ${max} 画素まで）`);
+    }
     const { canvas, scale } = makePreviewSource(img);
     getGrader().setSource(canvas);
     canvas.width = 0;
@@ -114,19 +324,10 @@ async function loadFile(file) {
     setStatus(`${img.naturalWidth}×${img.naturalHeight}`);
   } catch (e) {
     URL.revokeObjectURL(url);
-    setStatus('この写真は読み込めませんでした' + (e && e.message ? `（${e.message}）` : ''));
+    setStatus(friendly(e, 'この写真は読み込めませんでした。別の写真を選んでください'));
   } finally {
     setBusy(false);
   }
-}
-
-function applyFightClub() {
-  if (state.busy || !state.image) return;
-  state.params = { ...FIGHT_CLUB };
-  state.preset = 'fightclub';
-  el.presetFightClub.setAttribute('aria-pressed', 'true');
-  clearOutput();   // 色を変えたら、前に準備した保存用の写真は使わない
-  renderPreview();
 }
 
 // ---- 保存（［保存］で準備 → ［共有］で写真アプリへ）----
@@ -143,7 +344,9 @@ async function save() {
   const t0 = performance.now();
   try {
     setStatus('保存の準備中… 0%');
-    const blob = await exportFullRes(state.image, state.fileBuffer, state.params, (p) => {
+    // 保存中に値が変わらないよう、写しを渡す
+    const params = Object.freeze({ ...state.params });
+    const blob = await exportFullRes(state.image, state.fileBuffer, params, (p) => {
       setStatus(`保存の準備中… ${Math.floor(p * 100)}%`);
     });
     state.output = new File([blob], outputName(state.fileName), { type: 'image/jpeg' });
@@ -151,7 +354,7 @@ async function save() {
     setStatus(`保存の準備ができました（${sec}秒）。［共有］→「画像を保存」で写真に入ります`);
     el.shareButton.hidden = false;
   } catch (e) {
-    setStatus('保存できませんでした' + (e && e.message ? `（${e.message}）` : ''));
+    setStatus(friendly(e, '保存できませんでした。もう一度［保存］を押してください'));
   } finally {
     setBusy(false);
   }
@@ -185,11 +388,15 @@ async function share() {
   }
 }
 
+// ---- 起動 ----
+
+buildSliders();
+renderPresets();
+
 el.fileInput.addEventListener('change', () => {
   const file = el.fileInput.files && el.fileInput.files[0];
   el.fileInput.value = '';   // 同じ写真をもう一度選んでも読み込めるように
   loadFile(file);
 });
-el.presetFightClub.addEventListener('click', applyFightClub);
 el.saveButton.addEventListener('click', save);
 el.shareButton.addEventListener('click', share);
