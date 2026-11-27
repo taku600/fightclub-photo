@@ -44,13 +44,14 @@ test('readRGBA は上の行が先', () => {
 
 const lumOf = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
-test('FIGHT_CLUB で明るい灰色(200,200,200)が暗くなり、黄緑（G≧R＞B）になる', () => {
+test('FIGHT_CLUB で明るい灰色(200,200,200)が暗くなり、緑に寄らない黄ばみ（R＞G＞B）になる', () => {
   const out = renderOnce(solidRGBA(16, 16, 200, 200, 200), 16, 16, { ...FIGHT_CLUB, grainAmount: 0 });
   const [r, g, b] = meanRGB(out);
   note(`RGB 平均 (${r.toFixed(1)}, ${g.toFixed(1)}, ${b.toFixed(1)})`);
   assert(lumOf([r, g, b]) < 170, `暗くなる（明るさ ${lumOf([r, g, b]).toFixed(1)}）`);
-  assert(g >= r, `G≧R（R ${r.toFixed(1)} G ${g.toFixed(1)}）`);
-  assert(r - b >= 8, `R−B が 8 以上（R ${r.toFixed(1)} B ${b.toFixed(1)}）`);
+  assert(r > g && g > b, `R＞G＞B（${r.toFixed(1)}, ${g.toFixed(1)}, ${b.toFixed(1)}）`);
+  assert(r - g <= 12, `R−G が 12 以下＝WARM ほど赤くしない（R−G ${(r - g).toFixed(1)}）`);
+  assert(r - b >= 10, `R−B が 10 以上（R−B ${(r - b).toFixed(1)}）`);
 });
 
 test('FIGHT_CLUB で中間の灰色(128,128,128)が暗くなる', () => {

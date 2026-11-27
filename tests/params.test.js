@@ -23,24 +23,31 @@ test('PARAMS に必要な key がそろい、範囲と初期値が正しい', ()
   }
 });
 
-// 見比べで決めた方向（設計書 2026-11-27）
+// 見比べで決めた方向（設計書 2026-11-27。修正1：手本を測り直した目安＝中〜明は R＞G＞B で R−G 3〜10・R−B 15〜25）
 test('FIGHT_CLUB の向き', () => {
   const f = FIGHT_CLUB;
   assert(f.exposure < 0, 'exposure<0（全体を暗く）');
   assert(f.contrast > 0, 'contrast>0');
   assert(f.blacks <= 0, 'blacks<=0（黒を沈める）');
   assert(f.whites < 0, 'whites<0');
-  assert(f.tint < 0, 'tint<0（緑寄り＝オリーブ）');
+  assert(f.temperature > 0, 'temperature>0（青みを抜いて黄ばませる）');
+  assert(f.tint <= 0 && f.tint >= -10, 'tint が 0〜−10（緑に寄せすぎない）');
+  assert(f.hslYellow_hue <= 0, 'hslYellow_hue<=0（黄を緑の側へ回さない）');
   assert(f.saturation < 0, 'saturation<0（彩度は低め）');
   assert(f.hslRed_sat < 0, 'hslRed_sat<0');
   assert(f.hslOrange_sat < 0, 'hslOrange_sat<0');
   assert(f.shadowAmount <= 20, 'shadowAmount が小さい（影はほぼ無色）');
-  assert(f.highlightHue >= 50 && f.highlightHue <= 90, 'highlightHue が黄〜黄緑の 50〜90°');
+  assert(f.highlightHue >= 35 && f.highlightHue <= 60, 'highlightHue が黄の 35〜60°（黄緑にしない）');
   assert(f.highlightAmount > 0, 'highlightAmount>0');
   assert(f.grainAmount > 0, 'grainAmount>0');
   assert(f.vignette > 0 && f.vignette <= 0.3, '0<vignette<=0.3');
   // すべての値が範囲内で、全 key がある
   assertEqual(JSON.stringify(clampParams(f)), JSON.stringify(f), 'FIGHT_CLUB は範囲内で全 key あり');
+});
+
+test('黒のスライダーの表示名は「黒」（右で浮く・左で沈む）', () => {
+  const def = PARAMS.find((p) => p.key === 'blacks');
+  assertEqual(def.label, '黒');
 });
 
 test('FIGHT_CLUB_WARM の向き', () => {

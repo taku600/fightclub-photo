@@ -70,15 +70,17 @@ def measure(path):
 def judge(m, target):
     """設計書の目安の範囲に入っているか（項目ごと）。target は fightclub / warm"""
     out = {}
-    out['p2'] = m['p2'] <= 6
     out['median'] = m['median'] <= 120
     s = m['shadow']
     mh = m['midhigh']
     if target == 'fightclub':
+        # 2026-11-27 修正1：手本（本編の夜）を同じ方法で測って直した目安
+        out['p2'] = m['p2'] <= 20
         out['shadow'] = s is not None and max(abs(s[0] - s[1]), abs(s[1] - s[2]), abs(s[0] - s[2])) <= 6
-        out['midhigh'] = mh is not None and mh[1] >= mh[0] and mh[0] - mh[2] >= 8
+        out['midhigh'] = mh is not None and 3 <= mh[0] - mh[1] <= 10 and 15 <= mh[0] - mh[2] <= 25
         out['sat'] = 0.10 <= m['sat'] <= 0.25
     else:
+        out['p2'] = m['p2'] <= 6
         out['shadow'] = s is not None and s[0] > s[1] > s[2]
         out['midhigh'] = mh is not None and mh[0] > mh[1] > mh[2] and mh[0] - mh[2] >= 25
         out['sat'] = 0.20 <= m['sat'] <= 0.45

@@ -26,7 +26,7 @@ uniform vec3 uWB;           // 色温度・色かぶりの倍率
 uniform float uContrastA;   // S 字カーブの強さ（1 で変化なし）
 uniform float uCrush;       // 黒を沈める量
 uniform float uBoost;       // 白を飛ばす量
-uniform float uLift;        // 黒の持ち上げ
+uniform float uLift;        // 黒を浮かせる量（スライダー「黒」を右へ）
 uniform float uHigh;        // 白の上限
 uniform vec3 uShadowTint;   // シャドウの色付け（強さ込みのずれ）
 uniform vec3 uHighTint;     // ハイライトの色付け（強さ込みのずれ）

@@ -25,7 +25,7 @@ const list = [
   { key: 'temperature', label: '色温度', min: -100, max: 100, step: 1, neutral: 0 },
   { key: 'tint', label: '色かぶり', min: -100, max: 100, step: 1, neutral: 0 },
   { key: 'contrast', label: 'コントラスト', min: -100, max: 100, step: 1, neutral: 0 },
-  { key: 'blacks', label: '黒の持ち上げ', min: -100, max: 100, step: 1, neutral: 0 },
+  { key: 'blacks', label: '黒', min: -100, max: 100, step: 1, neutral: 0 },
   { key: 'whites', label: '白', min: -100, max: 100, step: 1, neutral: 0 },
   { key: 'shadowHue', label: 'シャドウの色', min: 0, max: 360, step: 1, neutral: 0 },
   { key: 'shadowAmount', label: 'シャドウの色の強さ', min: 0, max: 100, step: 1, neutral: 0 },
@@ -53,24 +53,24 @@ export const NEUTRAL = Object.freeze(Object.fromEntries(PARAMS.map((p) => [p.key
 const GRAIN = { grainAmount: 60, grainSize: 2.5 };
 
 // 「FIGHT CLUB」：本編の夜の場面に合わせる。
-// 全体を暗く、黒をほぼ真っ黒まで沈める。影はほぼ無色。中間〜明るい部分は黄緑（オリーブ）に黄ばませる。彩度は低め
+// 全体を暗く、黒をほぼ真っ黒まで沈める。影はほぼ無色。中間〜明るい部分はくすんだ黄色に黄ばませる
+// （手本を測った値：中〜明は R がわずかに G より高く、B は低い。緑には寄せない）。彩度は低め
 export const FIGHT_CLUB = Object.freeze({
   ...NEUTRAL,
   exposure: -1.15,       // 全体を暗く
-  temperature: 5,        // 青みを少し抜く（黄ばませる側）
-  tint: -30,             // 緑寄り（オリーブ）
+  temperature: 40,       // 青みを抜いて黄ばませる
+  tint: -5,              // ほんの少しだけ緑寄り（強くすると緑が勝つ）
   contrast: 45,          // 強め
   blacks: -60,           // 黒を沈める
   whites: -12,           // 白を少し抑える
-  shadowHue: 200,        // 影に残る赤みを打ち消す程度（ほぼ無色）
-  shadowAmount: 15,
-  highlightHue: 62,      // 明るい部分を黄〜黄緑に
+  shadowHue: 215,        // 影に入る暖色を打ち消す程度（ほぼ無色）
+  shadowAmount: 20,
+  highlightHue: 45,      // 明るい部分をくすんだ黄色に
   highlightAmount: 80,
   saturation: -40,       // 全体に低め
   vibrance: -10,
   hslRed_sat: -40,       // 赤・オレンジ（肌）をくすませる
   hslOrange_sat: -35,
-  hslYellow_hue: 8,      // 黄を緑の側へ
   hslCyan_sat: -50,      // 青・水色を灰色に近づける
   hslBlue_sat: -85,
   hslBlue_lum: -20,
