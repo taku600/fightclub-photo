@@ -61,6 +61,7 @@ def check(path: Path, exp: dict) -> list:
 
 
 def main() -> int:
+    sys.stdout.reconfigure(encoding='utf-8')  # run.ps1 は UTF-8 で受け取る
     out = Path(sys.argv[1] if len(sys.argv) > 1 else 'tests/out')
     bad = 0
     for name, exp in EXPECT.items():

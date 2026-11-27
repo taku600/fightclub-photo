@@ -8,6 +8,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8   # Python の表示を化けさせない
 $repo = Split-Path -Parent $PSScriptRoot
 $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 $outDir = Join-Path $PSScriptRoot 'out'
