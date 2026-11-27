@@ -114,7 +114,7 @@ export function createGrader(canvas) {
   const U = {};
   for (const name of ['uSrc', 'uOutSize', 'uFull', 'uOffset', 'uScale', 'uExposure', 'uWB',
     'uContrastA', 'uCrush', 'uBoost', 'uLift', 'uHigh', 'uShadowTint', 'uHighTint', 'uSat', 'uVib',
-    'uHslOn', 'uHsl', 'uVignette', 'uGrainAmp', 'uGrainCell']) {
+    'uHslOn', 'uHsl', 'uVignette', 'uGrainAmp', 'uGrainCell', 'uSplit']) {
     U[name] = gl.getUniformLocation(prog, name);
   }
 
@@ -167,7 +167,8 @@ export function createGrader(canvas) {
       height = h;
     },
 
-    // view = { fullWidth, fullHeight, offsetX, offsetY, scale }
+    // view = { fullWidth, fullHeight, offsetX, offsetY, scale, split? }
+    //   split（0〜1、プレビューの比較用）：描画先の左からこの割合までは元画像のまま。保存では使わない
     render(params, view) {
       checkAlive();
       if (!width) throw new Error('先に setSource を呼んでください');
@@ -198,6 +199,8 @@ export function createGrader(canvas) {
       gl.uniform1f(U.uVignette, u.vignette);
       gl.uniform1f(U.uGrainAmp, u.grainAmp);
       gl.uniform1f(U.uGrainCell, u.grainCell);
+      const split = Number(v.split) > 0 ? Math.min(1, Number(v.split)) : 0;
+      gl.uniform1f(U.uSplit, split * width);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, width, height);
       gl.drawArrays(gl.TRIANGLES, 0, 3);

@@ -1,7 +1,7 @@
 import { test, assert, assertEqual, assertClose, note } from './harness.js';
 import { readCaptureDate } from '../js/exif.js';
 import { PARAMS, BUILTIN_PRESETS } from '../js/params.js';
-import { meanRGB, readRegion } from './util.js';
+import { meanRGB, readRegion, loadImage } from './util.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -83,6 +83,95 @@ test('画面：GPU の上限より幅が大きい写真（パノラマ）は「�
     note($('status').textContent);
     assert($('saveButton').disabled, '［保存］を押せる');
     assert(!$('fileInput').disabled, '選び直せない');
+  } finally {
+    frame.remove();
+  }
+});
+
+// ---- ビフォー／アフター ----
+
+function pointer(win, target, type, clientX, clientY) {
+  target.dispatchEvent(new win.PointerEvent(type, {
+    bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX, clientY,
+  }));
+}
+
+// プレビューの列ごとに、元画像との差（列の平均）を返す
+async function columnDiffs(doc, original) {
+  const W = 300, H = 200;
+  const a = await readRegion(doc.getElementById('preview'), 0, 0, W, H);
+  const b = await readRegion(original, 0, 0, W, H);
+  const cols = new Float64Array(W);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      cols[x] += (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / (3 * H);
+    }
+  }
+  return cols;
+}
+
+test('比較：線の位置 0.3 のとき左 30% が元画像の画素、右が加工後', async () => {
+  const { frame, doc, win } = await openWithPhoto();
+  try {
+    const original = await loadImage('fixtures/exif_iphone.jpg');
+    presetButton(doc, 'FIGHT CLUB').click();
+    const area = doc.getElementById('photoArea');
+    const r = doc.getElementById('preview').getBoundingClientRect();
+    const y = r.top + r.height / 2;
+    pointer(win, area, 'pointerdown', r.left + r.width * 0.7, y);
+    pointer(win, area, 'pointermove', r.left + r.width * 0.5, y);
+    pointer(win, area, 'pointermove', r.left + r.width * 0.3, y);
+    await sleep(600);   // 長押しの時間を過ぎても、線を動かしたので長押しにならない
+    pointer(win, area, 'pointerup', r.left + r.width * 0.3, y);
+    await nextFrame(win);
+    await nextFrame(win);
+    const cols = await columnDiffs(doc, original);
+    const left = Math.max(...cols.slice(0, 88));
+    const right = Math.min(...cols.slice(92));
+    note(`元との差：左 30% の列の最大 ${left.toFixed(2)} / 右の列の最小 ${right.toFixed(2)}`);
+    assert(left <= 1, `左 30% が元画像でない（差 ${left.toFixed(2)}）`);
+    assert(right > 10, `右が加工後でない（差 ${right.toFixed(2)}）`);
+    const line = doc.getElementById('splitLine');
+    assert(!line.hidden, '線が出ていない');
+    const lr = line.getBoundingClientRect();
+    assertClose(lr.left + lr.width / 2, r.left + r.width * 0.3, 2, '線の位置');
+    // 左の端まで戻すと比較をやめる（全体が加工後）
+    pointer(win, area, 'pointerdown', r.left + r.width * 0.3, y);
+    pointer(win, area, 'pointermove', r.left + r.width * 0.15, y);
+    pointer(win, area, 'pointermove', r.left - 5, y);
+    pointer(win, area, 'pointerup', r.left - 5, y);
+    await nextFrame(win);
+    await nextFrame(win);
+    const cols2 = await columnDiffs(doc, original);
+    assert(Math.min(...cols2) > 10, '左の端に戻しても元画像が残る');
+    assert(line.hidden, '線が消えない');
+  } finally {
+    frame.remove();
+  }
+});
+
+test('比較：長押し中は全体が元画像、指を離すと戻る', async () => {
+  const { frame, doc, win } = await openWithPhoto();
+  try {
+    const original = await loadImage('fixtures/exif_iphone.jpg');
+    presetButton(doc, 'FIGHT CLUB WARM').click();
+    const area = doc.getElementById('photoArea');
+    const r = doc.getElementById('preview').getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    pointer(win, area, 'pointerdown', x, y);
+    await sleep(200);
+    let cols = await columnDiffs(doc, original);
+    assert(Math.min(...cols) > 10, '0.2 秒で元画像に替わった（早すぎる）');
+    await sleep(400);
+    cols = await columnDiffs(doc, original);
+    note(`長押し中の元との差：列の最大 ${Math.max(...cols).toFixed(2)}`);
+    assert(Math.max(...cols) <= 1, '長押し中に全体が元画像にならない');
+    pointer(win, area, 'pointerup', x, y);
+    await nextFrame(win);
+    await nextFrame(win);
+    cols = await columnDiffs(doc, original);
+    assert(Math.min(...cols) > 10, '指を離しても加工後に戻らない');
   } finally {
     frame.remove();
   }

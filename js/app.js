@@ -25,6 +25,8 @@ for (const p of PARAMS) {
 const el = {
   photo: document.getElementById('photoArea'),
   preview: document.getElementById('preview'),
+  splitLine: document.getElementById('splitLine'),
+  hint: document.getElementById('hint'),
   placeholder: document.getElementById('placeholder'),
   fileInput: document.getElementById('fileInput'),
   pickLabel: document.getElementById('pickLabel'),
@@ -48,7 +50,13 @@ const state = {
   busy: false,        // 読み込み中・保存の準備中
   output: null,       // 保存の準備ができた写真（File）
   renderQueued: false,
+  split: 0,           // 比較の線の位置（0〜1。0 は比較なし＝全体が加工後）
+  holdOriginal: false, // 長押し中（全体を元の写真に）
 };
+
+const LONG_PRESS_MS = 400;   // 長押しとみなす時間
+const DRAG_START_PX = 8;     // これより指が動いたら「線を動かす」とみなす
+const SPLIT_OFF = 0.03;      // 線を左の端のここまで戻したら比較をやめる
 
 const sliderInputs = new Map();   // key → input
 
@@ -75,8 +83,83 @@ function renderPreview() {
     offsetX: 0,
     offsetY: 0,
     scale: state.scale,
+    split: state.holdOriginal ? 1 : state.split,
   });
 }
+
+// ---- ビフォー／アフター（左右の線・長押し）----
+
+function placeSplitLine() {
+  if (!state.image || state.split <= 0) {
+    el.splitLine.hidden = true;
+    return;
+  }
+  const area = el.photo.getBoundingClientRect();
+  const r = el.preview.getBoundingClientRect();
+  el.splitLine.hidden = false;
+  el.splitLine.style.left = `${r.left - area.left + r.width * state.split - 0.5}px`;
+  el.splitLine.style.top = `${r.top - area.top}px`;
+  el.splitLine.style.height = `${r.height}px`;
+}
+
+function splitAt(clientX) {
+  const r = el.preview.getBoundingClientRect();
+  return r.width > 0 ? Math.min(1, Math.max(0, (clientX - r.left) / r.width)) : 0;
+}
+
+function setHold(on) {
+  if (state.holdOriginal === on) return;
+  state.holdOriginal = on;
+  el.hint.hidden = !on;
+  el.splitLine.style.visibility = on ? 'hidden' : '';
+  scheduleRender();
+}
+
+const touch = { id: null, x0: 0, dragging: false, timer: 0 };
+
+function endTouch() {
+  clearTimeout(touch.timer);
+  touch.id = null;
+  if (touch.dragging && state.split < SPLIT_OFF) {
+    state.split = 0;   // 左の端まで戻したら比較をやめる
+    placeSplitLine();
+    scheduleRender();
+  }
+  touch.dragging = false;
+  setHold(false);
+}
+
+el.photo.addEventListener('pointerdown', (e) => {
+  if (!state.image || touch.id !== null) return;
+  touch.id = e.pointerId;
+  touch.x0 = e.clientX;
+  touch.dragging = false;
+  try { el.photo.setPointerCapture(e.pointerId); } catch { /* 試験の作り物の指では使えない */ }
+  clearTimeout(touch.timer);
+  touch.timer = setTimeout(() => {
+    if (touch.id !== null && !touch.dragging) setHold(true);
+  }, LONG_PRESS_MS);
+});
+
+el.photo.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== touch.id || state.holdOriginal) return;
+  if (!touch.dragging) {
+    if (Math.abs(e.clientX - touch.x0) < DRAG_START_PX) return;
+    touch.dragging = true;   // 線を動かしたら長押しにしない
+    clearTimeout(touch.timer);
+  }
+  state.split = splitAt(e.clientX);
+  placeSplitLine();
+  scheduleRender();
+});
+
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  el.photo.addEventListener(type, (e) => {
+    if (e.pointerId === touch.id) endTouch();
+  });
+}
+el.photo.addEventListener('contextmenu', (e) => e.preventDefault());
+window.addEventListener('resize', placeSplitLine);
 
 // スライダーを続けて動かしても、描き直しは画面の1こまに1回にまとめる
 function scheduleRender() {
@@ -319,6 +402,8 @@ async function loadFile(file) {
 
     el.preview.hidden = false;
     el.placeholder.hidden = true;
+    state.split = 0;   // 新しい写真は比較なしで見せる
+    placeSplitLine();
     clearOutput();
     renderPreview();
     setStatus(`${img.naturalWidth}×${img.naturalHeight}`);

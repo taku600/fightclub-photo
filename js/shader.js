@@ -19,6 +19,7 @@ uniform ivec2 uOutSize;     // 描画先の大きさ（画素）
 uniform vec2 uFull;         // 元画像の大きさ
 uniform vec2 uOffset;       // 描画先の左上が元画像のどこか
 uniform float uScale;       // 描画先の1画素 = 元画像の 1/uScale 画素
+uniform float uSplit;       // 比較用：描画先の左からこの画素数までは元画像のまま（0 で全体を加工）
 
 uniform float uExposure;    // 明るさの倍率（直線の光の量に掛ける）
 uniform vec3 uWB;           // 色温度・色かぶりの倍率
@@ -102,6 +103,12 @@ void main() {
   ivec2 pix = ivec2(gl_FragCoord.xy);
   pix.y = uOutSize.y - 1 - pix.y;   // 画面の canvas は下の行が先なので、上下を合わせる
   vec3 c = texelFetch(uSrc, pix, 0).rgb;
+
+  // ビフォー／アフターの比較：線より左は元画像のまま
+  if (float(pix.x) < uSplit) {
+    outColor = vec4(c, 1.0);
+    return;
+  }
 
   // 1〜2. 露出・色温度・色かぶり（光の量の直線の値で掛ける）
   if (uExposure != 1.0 || uWB != vec3(1.0)) {
