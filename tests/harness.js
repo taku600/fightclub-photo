@@ -1,5 +1,9 @@
-// 小さな試験のしくみ：test(name, fn)・assertEqual・assertClose。fn は async でもよい
+﻿// 小さな試験のしくみ：test(name, fn)・assertEqual・assertClose。fn は async でもよい
 const tests = [];
+let notes = [];
+
+// 試験の中で、結果の行に添える数値などを書く
+export function note(msg) { notes.push(String(msg)); }
 
 export function test(name, fn) {
   tests.push({ name, fn });
@@ -44,10 +48,11 @@ export async function runAll(outEl) {
   for (const t of tests) {
     if (only && !t.name.includes(only)) continue;
     const t0 = performance.now();
+    notes = [];
     try {
       await t.fn();
       pass++;
-      lines.push(`ok   ${t.name} (${Math.round(performance.now() - t0)}ms)`);
+      lines.push(`ok   ${t.name} (${Math.round(performance.now() - t0)}ms)` + (notes.length ? `\n     ${notes.join(' / ')}` : ''));
     } catch (e) {
       fail++;
       failed.push(t.name);
