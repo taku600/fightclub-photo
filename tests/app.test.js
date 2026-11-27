@@ -430,6 +430,57 @@ test('自動補正（画面）：別のプリセットを押すと、手で動�
   }
 });
 
+test('自動補正（画面）：入のとき写真を選び直すと新しい写真で測り直す（手で動かした露出は捨てる）。切のときは測り直さない', async () => {
+  const { frame, doc, win } = await openApp();
+  try {
+    const $ = (id) => doc.getElementById(id);
+    const load = async (k, name) => {
+      chooseFile(doc, win, await photoFile(win, k, name));
+      await waitFor(() => $('status').textContent === '300×200' && !$('saveButton').disabled, `読み込み ${name}`);
+      await nextFrame(win);
+      await nextFrame(win);
+    };
+    // 暗い写真で FIGHT CLUB を押したときの自動の値（くらべる基準）
+    await load(0.4, 'A.JPG');
+    presetButton(doc, 'FIGHT CLUB').click();
+    const darkAuto = Number(exposureSlider(doc).value);
+    // 明るい写真に替える → 測り直す
+    await load(2.5, 'B.JPG');
+    presetButton(doc, 'FIGHT CLUB').click();
+    const brightAuto = Number(exposureSlider(doc).value);
+    // 手で露出・コントラストを動かしてから、暗い写真を選び直す
+    const s = exposureSlider(doc);
+    s.value = '1.7';
+    s.dispatchEvent(new win.Event('input', { bubbles: true }));
+    const contrast = sliders(doc).find((x) => x.dataset.key === 'contrast');
+    contrast.value = '10';
+    contrast.dispatchEvent(new win.Event('input', { bubbles: true }));
+    await load(0.4, 'C.JPG');
+    note(`暗い写真 ${darkAuto}・明るい写真 ${brightAuto}・選び直し後 ${exposureSlider(doc).value}`);
+    assert(darkAuto !== brightAuto, '暗い写真と明るい写真で露出が同じ');
+    // コントラストを変えたので、同じ写真でも自動の値は少し違うことがある → プリセットを押し直した値と同じかで見る
+    const afterReload = Number(exposureSlider(doc).value);
+    assert(afterReload !== 1.7, '手で動かした露出が残った');
+    assertEqual(Number(contrast.value), 10, '露出のほかのスライダーはそのまま');
+    const m = await previewMedian(doc);
+    assert(Math.abs(afterReload - BUILTIN_PRESETS[0].params.exposure) >= 1.5 - 1e-9 || Math.abs(m - 95) <= 15,
+      `選び直した写真で目標に近づかない（中央値 ${m.toFixed(1)}・露出 ${afterReload}）`);
+    // コントラストを戻して選び直すと、プリセットを押したときと同じ値
+    contrast.value = String(BUILTIN_PRESETS[0].params.contrast);
+    contrast.dispatchEvent(new win.Event('input', { bubbles: true }));
+    await load(0.4, 'D.JPG');
+    assertEqual(Number(exposureSlider(doc).value), darkAuto, '選び直しの値＝プリセットを押したときの値');
+    // 切のときは測り直さない（手で動かした露出のまま）
+    setToggle(doc, win, false);
+    s.value = '0.5';
+    s.dispatchEvent(new win.Event('input', { bubbles: true }));
+    await load(2.5, 'E.JPG');
+    assertEqual(Number(exposureSlider(doc).value), 0.5, '切なのに測り直した');
+  } finally {
+    frame.remove();
+  }
+});
+
 test('自動補正（画面）：自分のプリセットは目標の明るさも保存し、別の写真で効く。目標の無い古いプリセットは固定の値のまま', async () => {
   const KEY = 'fcphoto.presets.v1';
   const saved = localStorage.getItem(KEY);

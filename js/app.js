@@ -580,8 +580,13 @@ async function loadFile(file) {
     state.split = 0;   // 新しい写真は比較なしで見せる
     placeSplitLine();
     clearOutput();
-    renderPreview();
     setStatus(`${img.naturalWidth}×${img.naturalHeight}`);
+    // 自動補正が入なら、新しい写真で測り直す（手で動かした露出は捨てて「プリセットの値＋自動」に）
+    if (state.auto && hasTarget(state.base)) {
+      setExposureFromBase();
+      syncSliders();
+    }
+    renderPreview();
   } catch (e) {
     URL.revokeObjectURL(url);
     setStatus(friendly(e, 'この写真は読み込めませんでした。別の写真を選んでください'));
