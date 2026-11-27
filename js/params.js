@@ -1,4 +1,4 @@
-// パラメーターの一覧（名前・表示名・最小・最大・刻み・何も変えない値）と「FIGHT CLUB」の値
+// パラメーターの一覧（名前・表示名・最小・最大・刻み・何も変えない値）と、最初から入っている2つのプリセットの値
 //
 // 単位の目安
 //   exposure        露出（段。+1 で 2 倍の明るさ）
@@ -49,32 +49,63 @@ export const PARAMS = Object.freeze(list.map((p) => Object.freeze(p)));
 
 export const NEUTRAL = Object.freeze(Object.fromEntries(PARAMS.map((p) => [p.key, p.neutral])));
 
-// 設計書の方向（暗め・黄緑〜シアン寄り・低い彩度・強いコントラスト・細かい粒）から決めた初期値。
-// デモ版を本人の iPhone で見て調整する。
+// 粒：24MP の写真を画面いっぱいに縮めて見ても見える強さ・大きさ（2つのプリセットで共通）
+const GRAIN = { grainAmount: 60, grainSize: 2.5 };
+
+// 「FIGHT CLUB」：本編の夜の場面に合わせる。
+// 全体を暗く、黒をほぼ真っ黒まで沈める。影はほぼ無色。中間〜明るい部分は黄緑（オリーブ）に黄ばませる。彩度は低め
 export const FIGHT_CLUB = Object.freeze({
   ...NEUTRAL,
-  exposure: -0.25,       // やや暗く
-  temperature: -18,      // 暖色を抑える
-  tint: -12,             // 緑寄り
-  contrast: 35,          // 強め
-  blacks: 6,             // 黒は深いが完全には潰さない
+  exposure: -1.15,       // 全体を暗く
+  temperature: 5,        // 青みを少し抜く（黄ばませる側）
+  tint: -30,             // 緑寄り（オリーブ）
+  contrast: 45,          // 強め
+  blacks: -60,           // 黒を沈める
   whites: -12,           // 白を少し抑える
-  shadowHue: 165,        // シャドウは青緑
-  shadowAmount: 35,
-  highlightHue: 55,      // ハイライトはわずかに黄色
-  highlightAmount: 15,
-  saturation: -30,       // 全体に低め
+  shadowHue: 200,        // 影に残る赤みを打ち消す程度（ほぼ無色）
+  shadowAmount: 15,
+  highlightHue: 62,      // 明るい部分を黄〜黄緑に
+  highlightAmount: 80,
+  saturation: -40,       // 全体に低め
   vibrance: -10,
-  hslRed_sat: -35,       // とくに赤・オレンジを抑える
-  hslOrange_sat: -25,
-  hslOrange_lum: -8,     // 肌を少しくすませる
+  hslRed_sat: -40,       // 赤・オレンジ（肌）をくすませる
+  hslOrange_sat: -35,
   hslYellow_hue: 8,      // 黄を緑の側へ
-  hslYellow_sat: -15,
-  hslBlue_sat: -15,
-  vignette: 0.2,         // 弱め
-  grainAmount: 25,       // 細かめの粒
-  grainSize: 1.5,
+  hslCyan_sat: -50,      // 青・水色を灰色に近づける
+  hslBlue_sat: -85,
+  hslBlue_lum: -20,
+  vignette: 0.25,        // 弱め
+  ...GRAIN,
 });
+
+// 「FIGHT CLUB WARM」：宣伝写真に合わせる。
+// 暗さと黒の深さは FIGHT CLUB と同じ。影は暗い茶色、肌と中間は金茶色、明るい部分はクリーム色。赤は残す
+export const FIGHT_CLUB_WARM = Object.freeze({
+  ...NEUTRAL,
+  exposure: -1.05,       // 全体を暗く
+  temperature: 30,       // 暖色へ
+  tint: 2,
+  contrast: 40,          // 強め
+  blacks: -60,           // 黒を沈める
+  whites: -10,
+  shadowHue: 30,         // 影は暗い茶色
+  shadowAmount: 15,
+  highlightHue: 40,      // 明るい部分は金〜クリーム色
+  highlightAmount: 40,
+  saturation: -15,       // 少しだけ抑える（赤は残す）
+  vibrance: 5,
+  hslCyan_sat: -70,      // 青・水色を抑えて、全体を茶色の側にまとめる
+  hslBlue_sat: -85,
+  hslBlue_lum: -20,
+  vignette: 0.25,
+  ...GRAIN,
+});
+
+// 最初から入っているプリセット（画面の並び順）
+export const BUILTIN_PRESETS = Object.freeze([
+  Object.freeze({ name: 'FIGHT CLUB', params: FIGHT_CLUB }),
+  Object.freeze({ name: 'FIGHT CLUB WARM', params: FIGHT_CLUB_WARM }),
+]);
 
 // 範囲外を範囲内に、足りない key・数でない値を neutral で埋める。知らない key は捨てる
 export function clampParams(p) {

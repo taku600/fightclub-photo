@@ -1,5 +1,5 @@
 import { test, assert, note } from './harness.js';
-import { NEUTRAL, FIGHT_CLUB } from '../js/params.js';
+import { NEUTRAL, FIGHT_CLUB, FIGHT_CLUB_WARM } from '../js/params.js';
 import { createGrader } from '../js/grader.js';
 import { canvasFromRGBA, patternRGBA, solidRGBA, meanRGB, maxDiff, hsvSat } from './util.js';
 
@@ -42,14 +42,54 @@ test('readRGBA は上の行が先', () => {
   assert(out[last + 2] > 200 && out[last] < 50, '最後の行が青');
 });
 
-test('FIGHT_CLUB で中間の灰色(128,128,128)が暗くなり、G と B が R より大きい', () => {
-  const out = renderOnce(solidRGBA(16, 16, 128, 128, 128), 16, 16, FIGHT_CLUB);
+const lumOf = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+test('FIGHT_CLUB で明るい灰色(200,200,200)が暗くなり、黄緑（G≧R＞B）になる', () => {
+  const out = renderOnce(solidRGBA(16, 16, 200, 200, 200), 16, 16, { ...FIGHT_CLUB, grainAmount: 0 });
   const [r, g, b] = meanRGB(out);
-  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   note(`RGB 平均 (${r.toFixed(1)}, ${g.toFixed(1)}, ${b.toFixed(1)})`);
-  assert(lum < 128, `暗くなる（明るさ ${lum.toFixed(1)}）`);
-  assert(g > r, `G>R（R ${r.toFixed(1)} G ${g.toFixed(1)}）`);
-  assert(b > r, `B>R（R ${r.toFixed(1)} B ${b.toFixed(1)}）`);
+  assert(lumOf([r, g, b]) < 170, `暗くなる（明るさ ${lumOf([r, g, b]).toFixed(1)}）`);
+  assert(g >= r, `G≧R（R ${r.toFixed(1)} G ${g.toFixed(1)}）`);
+  assert(r - b >= 8, `R−B が 8 以上（R ${r.toFixed(1)} B ${b.toFixed(1)}）`);
+});
+
+test('FIGHT_CLUB で中間の灰色(128,128,128)が暗くなる', () => {
+  const out = renderOnce(solidRGBA(16, 16, 128, 128, 128), 16, 16, { ...FIGHT_CLUB, grainAmount: 0 });
+  const c = meanRGB(out);
+  note(`RGB 平均 (${c.map((v) => v.toFixed(1)).join(', ')})`);
+  assert(lumOf(c) < 100, `暗くなる（明るさ ${lumOf(c).toFixed(1)}）`);
+});
+
+test('FIGHT_CLUB_WARM で明るい灰色(200,200,200)が金茶〜クリーム色（R＞G＞B）になる', () => {
+  const out = renderOnce(solidRGBA(16, 16, 200, 200, 200), 16, 16, { ...FIGHT_CLUB_WARM, grainAmount: 0 });
+  const [r, g, b] = meanRGB(out);
+  note(`RGB 平均 (${r.toFixed(1)}, ${g.toFixed(1)}, ${b.toFixed(1)})`);
+  assert(lumOf([r, g, b]) < 170, `暗くなる（明るさ ${lumOf([r, g, b]).toFixed(1)}）`);
+  assert(r > g && g > b, `R＞G＞B（${r.toFixed(1)}, ${g.toFixed(1)}, ${b.toFixed(1)}）`);
+  assert(r - b >= 25, `R−B が 25 以上`);
+});
+
+test('粒は 24MP の写真を画面いっぱい（約 1/5）に縮めて見ても見える', () => {
+  // 一様な灰色に、プリセットの粒だけを当てて元の大きさで描く → 5×5 ずつ平均（＝ 5712 画素の幅を
+  // iPhone の画面の 1179 画素に縮めて見るのに近い）→ 明るさのばらつき（標準偏差）を測る
+  const DEMO = { grainAmount: 25, grainSize: 1.5 };   // 参考：デモ版の粒（見えなかったもの）
+  for (const [name, preset] of [['デモ版（参考）', DEMO], ['FIGHT CLUB', FIGHT_CLUB], ['FIGHT CLUB WARM', FIGHT_CLUB_WARM]]) {
+    const params = { ...NEUTRAL, grainAmount: preset.grainAmount, grainSize: preset.grainSize };
+    const W = 320, s = 5, w = W / s;
+    const big = renderOnce(solidRGBA(W, W, 128, 128, 128), W, W, params);
+    const down = new Float64Array(w * w);
+    for (let y = 0; y < W; y++) {
+      for (let x = 0; x < W; x++) down[Math.floor(y / s) * w + Math.floor(x / s)] += big[(y * W + x) * 4 + 1] / (s * s);
+    }
+    let m = 0;
+    for (const v of down) m += v;
+    m /= down.length;
+    let sd = 0;
+    for (const v of down) sd += (v - m) ** 2;
+    sd = Math.sqrt(sd / down.length);
+    note(`${name}：1/5 に縮めたときのばらつき ${sd.toFixed(2)}`);
+    if (preset !== DEMO) assert(sd >= 3,`${name}：縮めると粒が見えない（ばらつき ${sd.toFixed(2)}、3 以上のはず）`);
+  }
 });
 
 test('FIGHT_CLUB で肌色(220,170,140)の彩度が下がる', () => {

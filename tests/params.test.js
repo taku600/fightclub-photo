@@ -1,5 +1,5 @@
 import { test, assert, assertEqual } from './harness.js';
-import { PARAMS, NEUTRAL, FIGHT_CLUB, clampParams } from '../js/params.js';
+import { PARAMS, NEUTRAL, FIGHT_CLUB, FIGHT_CLUB_WARM, BUILTIN_PRESETS, clampParams } from '../js/params.js';
 
 const REQUIRED = [
   'exposure', 'temperature', 'tint', 'contrast', 'blacks', 'whites',
@@ -23,24 +23,44 @@ test('PARAMS に必要な key がそろい、範囲と初期値が正しい', ()
   }
 });
 
+// 見比べで決めた方向（設計書 2026-11-27）
 test('FIGHT_CLUB の向き', () => {
   const f = FIGHT_CLUB;
-  assert(f.exposure < 0, 'exposure<0');
-  assert(f.temperature < 0, 'temperature<0（寒色側）');
+  assert(f.exposure < 0, 'exposure<0（全体を暗く）');
   assert(f.contrast > 0, 'contrast>0');
-  assert(f.saturation < 0, 'saturation<0');
+  assert(f.blacks <= 0, 'blacks<=0（黒を沈める）');
+  assert(f.whites < 0, 'whites<0');
+  assert(f.tint < 0, 'tint<0（緑寄り＝オリーブ）');
+  assert(f.saturation < 0, 'saturation<0（彩度は低め）');
   assert(f.hslRed_sat < 0, 'hslRed_sat<0');
   assert(f.hslOrange_sat < 0, 'hslOrange_sat<0');
-  assert(f.blacks > 0, 'blacks>0（完全には潰さない）');
-  assert(f.whites < 0, 'whites<0');
-  assert(f.shadowHue >= 120 && f.shadowHue <= 190, 'shadowHue が 120〜190°');
-  assert(f.shadowAmount > 0, 'shadowAmount>0');
-  assert(f.highlightHue >= 40 && f.highlightHue <= 70, 'highlightHue が 40〜70°');
+  assert(f.shadowAmount <= 20, 'shadowAmount が小さい（影はほぼ無色）');
+  assert(f.highlightHue >= 50 && f.highlightHue <= 90, 'highlightHue が黄〜黄緑の 50〜90°');
   assert(f.highlightAmount > 0, 'highlightAmount>0');
   assert(f.grainAmount > 0, 'grainAmount>0');
   assert(f.vignette > 0 && f.vignette <= 0.3, '0<vignette<=0.3');
   // すべての値が範囲内で、全 key がある
   assertEqual(JSON.stringify(clampParams(f)), JSON.stringify(f), 'FIGHT_CLUB は範囲内で全 key あり');
+});
+
+test('FIGHT_CLUB_WARM の向き', () => {
+  const f = FIGHT_CLUB_WARM;
+  assert(f.exposure < 0, 'exposure<0（全体を暗く）');
+  assert(f.contrast > 0, 'contrast>0');
+  assert(f.blacks <= 0, 'blacks<=0（黒を沈める）');
+  assert(f.temperature > 0, 'temperature>0（暖色）');
+  assert(f.shadowHue >= 20 && f.shadowHue <= 60, 'shadowHue が 20〜60°');
+  assert(f.highlightHue >= 20 && f.highlightHue <= 60, 'highlightHue が 20〜60°');
+  assert(f.shadowAmount > 0 && f.highlightAmount > 0, '影・明るい部分に色を付ける');
+  assert(f.hslRed_sat >= 0, '赤は残す（hslRed_sat を下げない）');
+  assert(f.grainAmount > 0, 'grainAmount>0');
+  assertEqual(JSON.stringify(clampParams(f)), JSON.stringify(f), 'FIGHT_CLUB_WARM は範囲内で全 key あり');
+});
+
+test('BUILTIN_PRESETS は FIGHT CLUB と FIGHT CLUB WARM の2つ', () => {
+  assertEqual(BUILTIN_PRESETS.map((p) => p.name), ['FIGHT CLUB', 'FIGHT CLUB WARM']);
+  assert(BUILTIN_PRESETS[0].params === FIGHT_CLUB, '1つめは FIGHT_CLUB');
+  assert(BUILTIN_PRESETS[1].params === FIGHT_CLUB_WARM, '2つめは FIGHT_CLUB_WARM');
 });
 
 test('clampParams が範囲外を直し欠けを埋める', () => {
