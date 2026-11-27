@@ -12,7 +12,6 @@ $repo = Split-Path -Parent $PSScriptRoot
 $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 $outDir = Join-Path $PSScriptRoot 'out'
 $profileDir = Join-Path $env:TEMP 'fcphoto-test-profile'
-$dumpFile = Join-Path $outDir 'dump.html'
 $errFile = Join-Path $outDir 'edge-stderr.txt'
 
 # 試験用に開いた Edge（専用の設定フォルダを使うもの）が残っていたら止める
@@ -28,6 +27,8 @@ function Stop-TestEdge {
 
 if (-not (Test-Path $edge)) { Write-Host "Edge が見つかりません: $edge"; exit 2 }
 New-Item -ItemType Directory -Force $outDir | Out-Null
+# 前回の成果物が残っていると古いもので確かめてしまうので、先に消す
+Get-ChildItem $outDir -File | Remove-Item -Force
 
 # 1. 試験用の画像を作る（無いものだけ）
 $maker = Join-Path $PSScriptRoot 'make_fixtures.py'
@@ -60,45 +61,98 @@ try {
   }
   if (-not $ready) { Write-Host 'サーバーが起動しませんでした'; exit 2 }
 
-  # 4. Edge を画面なしで開き、試験が終わったあとのページの中身を受け取る
+  # 4. Edge を画面なしで開く（本当の時計で動かす）。試験の進み具合は Edge の調べる窓口（DevTools）から読む
   Stop-TestEdge
   if (Test-Path $profileDir) { Remove-Item -Recurse -Force $profileDir }
-  if (Test-Path $dumpFile) { Remove-Item -Force $dumpFile }
   $url = "http://localhost:$Port/tests/test.html"
   if ($Only) { $url += '?only=' + [uri]::EscapeDataString($Only) }
   $edgeArgs = @(
     '--headless=new', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
     '--no-first-run', '--no-default-browser-check', '--disable-extensions',
     "--user-data-dir=`"$profileDir`"",
-    '--virtual-time-budget=3600000',
-    '--dump-dom', $url
+    '--remote-debugging-port=0', '--remote-allow-origins=*',
+    $url
   )
   $t0 = Get-Date
   $p = Start-Process -FilePath $edge -ArgumentList $edgeArgs -PassThru -NoNewWindow `
-    -RedirectStandardOutput $dumpFile -RedirectStandardError $errFile
-  if (-not $p.WaitForExit($TimeoutSec * 1000)) {
-    Stop-Process -Id $p.Id -Force
-    Write-Host "時間切れ（$TimeoutSec 秒）"
-    exit 1
+    -RedirectStandardOutput (Join-Path $outDir 'edge-stdout.txt') -RedirectStandardError $errFile
+
+  # 窓口の番号は設定フォルダの DevToolsActivePort に書かれる
+  $portFile = Join-Path $profileDir 'DevToolsActivePort'
+  $devPort = $null
+  for ($i = 0; $i -lt 100 -and -not $devPort; $i++) {
+    if (Test-Path $portFile) {
+      try { $devPort = ([IO.File]::ReadAllLines($portFile))[0] } catch { }
+    }
+    if (-not $devPort) { Start-Sleep -Milliseconds 200 }
   }
-  $p.WaitForExit()
-  Stop-TestEdge
+  if (-not $devPort) { Write-Host 'Edge が起動しませんでした'; exit 1 }
+  $wsUrl = $null
+  for ($i = 0; $i -lt 50 -and -not $wsUrl; $i++) {
+    try {
+      $list = Invoke-RestMethod -Uri "http://127.0.0.1:$devPort/json/list" -TimeoutSec 2
+      $pg = @($list | Where-Object { $_.type -eq 'page' -and $_.url -like '*tests/test.html*' })
+      if ($pg.Count -gt 0) { $wsUrl = $pg[0].webSocketDebuggerUrl }
+    } catch { }
+    if (-not $wsUrl) { Start-Sleep -Milliseconds 200 }
+  }
+  if (-not $wsUrl) { Write-Host '試験のページが見つかりません'; exit 1 }
+
+  $ws = New-Object System.Net.WebSockets.ClientWebSocket
+  $ws.Options.KeepAliveInterval = [TimeSpan]::FromSeconds(10)
+  $ws.ConnectAsync([uri]$wsUrl, [Threading.CancellationToken]::None).Wait()
+  $script:cdpId = 0
+  function Invoke-PageEval([string]$expr) {
+    $script:cdpId++
+    $msg = @{ id = $script:cdpId; method = 'Runtime.evaluate'; params = @{ expression = $expr; returnByValue = $true } } |
+      ConvertTo-Json -Depth 5 -Compress
+    $bytes = [Text.Encoding]::UTF8.GetBytes($msg)
+    $ws.SendAsync((New-Object 'System.ArraySegment[byte]' -ArgumentList @(, $bytes)), 'Text', $true,
+      [Threading.CancellationToken]::None).Wait()
+    $buf = New-Object byte[] 65536
+    while ($true) {
+      $ms = New-Object IO.MemoryStream
+      do {
+        $seg = New-Object 'System.ArraySegment[byte]' -ArgumentList @(, $buf)
+        $r = $ws.ReceiveAsync($seg, [Threading.CancellationToken]::None).Result
+        $ms.Write($buf, 0, $r.Count)
+      } while (-not $r.EndOfMessage)
+      $obj = [Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json
+      if ($obj.id -eq $script:cdpId) { return $obj.result.result.value }
+    }
+  }
+
+  # 試験が終わるまで1秒ごとに見る
+  $done = $false
+  $lastCount = -1
+  while (-not $done) {
+    if (((Get-Date) - $t0).TotalSeconds -gt $TimeoutSec) { break }
+    if ($p.HasExited) { break }
+    Start-Sleep -Seconds 1
+    $st = Invoke-PageEval "(() => { const e = document.getElementById('result'); return e ? (e.dataset.done === '1' ? 'done' : String((e.textContent.match(/^(ok|NG) /gm) || []).length)) : '0'; })()"
+    if ($st -eq 'done') { $done = $true }
+    elseif ($st -ne $lastCount) { Write-Host "  …$st 個 終わった（$([math]::Round(((Get-Date) - $t0).TotalSeconds)) 秒）"; $lastCount = $st }
+  }
   $sec = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
 
-  # 5. 結果を取り出して表示（ファイルが閉じられるまで少し待つ）
-  $html = $null
-  for ($i = 0; $i -lt 50 -and $null -eq $html; $i++) {
-    try { $html = [System.IO.File]::ReadAllText($dumpFile, [System.Text.Encoding]::UTF8) }
-    catch { Start-Sleep -Milliseconds 200 }
+  # 5. 結果を取り出して表示
+  $text = ''
+  $artifactsText = ''
+  if (-not $p.HasExited) {
+    $text = Invoke-PageEval "document.getElementById('result').textContent"
+    $alen = [int](Invoke-PageEval "document.getElementById('artifacts').textContent.length")
+    $sb = New-Object System.Text.StringBuilder
+    for ($o = 0; $o -lt $alen; $o += 500000) {
+      [void]$sb.Append((Invoke-PageEval "document.getElementById('artifacts').textContent.substr($o, 500000)"))
+    }
+    $artifactsText = $sb.ToString()
   }
-  if ($null -eq $html) { Write-Host '結果のファイルを読めませんでした'; exit 1 }
-  $m = [regex]::Match($html, '<pre id="result"([^>]*)>([\s\S]*?)</pre>')
-  if (-not $m.Success) { Write-Host '結果が見つかりません（ページが開けなかった可能性）'; exit 1 }
-  $done = $m.Groups[1].Value -match 'data-done="1"'
-  $text = [System.Net.WebUtility]::HtmlDecode($m.Groups[2].Value)
+  try { $ws.Dispose() } catch { }
+  if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+  Stop-TestEdge
   Write-Host $text
-  Write-Host "（Edge の実行時間 $sec 秒）"
-  if (-not $done) { Write-Host '試験が最後まで終わりませんでした'; exit 1 }
+  Write-Host "（試験の実行時間 $sec 秒）"
+  if (-not $done) { Write-Host "試験が最後まで終わりませんでした（待ち時間 $TimeoutSec 秒）"; exit 1 }
 
   $sm = [regex]::Match($text, 'PASS (\d+) / FAIL (\d+)')
   if (-not $sm.Success) { Write-Host '集計の行が見つかりません'; exit 1 }
@@ -106,10 +160,9 @@ try {
   $passCount = [int]$sm.Groups[1].Value
 
   # 6. ページが作ったファイル（保存した JPEG など）を取り出し、Python でも確かめる
-  $am = [regex]::Match($html, '<pre id="artifacts"[^>]*>([\s\S]*?)</pre>')
   $pyFail = 0
-  if ($am.Success -and $am.Groups[1].Value.Trim()) {
-    foreach ($line in ($am.Groups[1].Value.Trim() -split "`n")) {
+  if ($artifactsText.Trim()) {
+    foreach ($line in ($artifactsText.Trim() -split "`n")) {
       $parts = $line.Trim() -split ' ', 2
       if ($parts.Count -ne 2) { continue }
       $name = [System.IO.Path]::GetFileName($parts[0])
@@ -130,6 +183,7 @@ try {
     $exitCode = 1
   }
 } finally {
+  Stop-TestEdge
   if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force }
 }
 exit $exitCode

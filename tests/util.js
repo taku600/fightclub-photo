@@ -130,3 +130,11 @@ export function addArtifact(name, bytes) {
   if (!el) return;
   el.textContent += `${name} ${toBase64(bytes)}\n`;
 }
+
+// 本当の時刻（ミリ秒）。試験は画面なしの Edge の「仮の時計」で動くため、
+// サーバーの応答の Date（1秒単位）から読む
+export async function realNow() {
+  const r = await fetch('/tests/test.html?now=' + Math.random(), { method: 'HEAD', cache: 'no-store' });
+  const d = r.headers.get('Date');
+  return d ? Date.parse(d) : NaN;
+}
