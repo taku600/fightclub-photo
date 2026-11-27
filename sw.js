@@ -1,7 +1,7 @@
 // 電波が無くても開けるようにする仕組み（service worker）
 // 最初に開いたときに、アプリのファイルを全部端末に保存しておき、次からはそこから出す。
 // アプリを直したら VERSION を変える → 新しい版のファイルを保存し直し、古い版は消す。
-const VERSION = '2026-11-27.2';
+const VERSION = '2026-11-27.3';
 const CACHE = `fcphoto-${VERSION}`;
 
 // 配るファイルの一覧（ファイルを足したらここにも足す。試験で一覧とフォルダの中身を比べている）
@@ -11,6 +11,7 @@ const FILES = [
   'style.css',
   'manifest.webmanifest',
   'js/app.js',
+  'js/auto-exposure.js',
   'js/exif.js',
   'js/export.js',
   'js/grader.js',

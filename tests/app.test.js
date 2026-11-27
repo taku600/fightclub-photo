@@ -1,7 +1,8 @@
 import { test, assert, assertEqual, assertClose, note } from './harness.js';
 import { readCaptureDate } from '../js/exif.js';
 import { PARAMS, BUILTIN_PRESETS } from '../js/params.js';
-import { meanRGB, readRegion, loadImage } from './util.js';
+import { meanRGB, readRegion, loadImage, canvasFromRGBA, photoLikeRGBA } from './util.js';
+import { medianLuma } from '../js/auto-exposure.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -274,20 +275,219 @@ test('スライダー：PARAMS の数だけスライダーができる', async (
   }
 });
 
-test('スライダー：FIGHT CLUB・FIGHT CLUB WARM を押すと各スライダーの値がそれぞれのプリセットと同じ', async () => {
-  const { frame, doc } = await openWithPhoto();
+test('スライダー：FIGHT CLUB・FIGHT CLUB WARM を押すと各スライダーの値がそれぞれのプリセットと同じ（露出は自動の足し引き込み・切ると同じ）', async () => {
+  const { frame, doc, win } = await openWithPhoto();
   try {
-    for (const p of BUILTIN_PRESETS) {
-      const btn = presetButton(doc, p.name);
-      assert(btn, `ボタンが無い：${p.name}`);
-      btn.click();
-      assertEqual(btn.getAttribute('aria-pressed'), 'true', `選択の表示：${p.name}`);
-      for (const s of sliders(doc)) {
-        assertClose(Number(s.value), p.params[s.dataset.key], 1e-9, `${p.name} の ${s.dataset.key}`);
+    const toggle = doc.getElementById('autoToggle');
+    assert(toggle.checked, '自動補正が初めから入になっていない');
+    for (const auto of [true, false]) {
+      if (toggle.checked !== auto) {
+        toggle.checked = auto;
+        toggle.dispatchEvent(new win.Event('change', { bubbles: true }));
+      }
+      for (const p of BUILTIN_PRESETS) {
+        const btn = presetButton(doc, p.name);
+        assert(btn, `ボタンが無い：${p.name}`);
+        btn.click();
+        assertEqual(btn.getAttribute('aria-pressed'), 'true', `選択の表示：${p.name}`);
+        for (const s of sliders(doc)) {
+          const want = p.params[s.dataset.key];
+          if (auto && s.dataset.key === 'exposure') {
+            assert(Math.abs(Number(s.value) - want) <= 1.5 + 1e-9, `${p.name} の露出が ±1.5 段の外：${s.value}`);
+          } else {
+            assertClose(Number(s.value), want, 1e-9, `${p.name} の ${s.dataset.key}（自動補正 ${auto ? '入' : '切'}）`);
+          }
+        }
       }
     }
   } finally {
     frame.remove();
+  }
+});
+
+// ---- 明るさの自動補正（画面）----
+
+// 写真に似た模様の JPEG を作る（k で明るさを変える）
+async function photoFile(win, k, name = 'IMG_0002.JPG') {
+  const c = canvasFromRGBA(photoLikeRGBA(300, 200, k), 300, 200);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.95));
+  c.width = 0;
+  const dt = new win.DataTransfer();
+  dt.items.add(new win.File([blob], name, { type: 'image/jpeg' }));
+  return dt.files;
+}
+
+async function previewMedian(doc) {
+  return medianLuma(await readRegion(doc.getElementById('preview'), 0, 0, 300, 200));
+}
+
+function exposureSlider(doc) {
+  return sliders(doc).find((x) => x.dataset.key === 'exposure');
+}
+
+function setToggle(doc, win, on) {
+  const t = doc.getElementById('autoToggle');
+  t.checked = on;
+  t.dispatchEvent(new win.Event('change', { bubbles: true }));
+}
+
+test('自動補正（画面）：暗い写真は露出が上がり、明るい写真は下がる。露出のスライダーに出て動かせる。保存も同じ明るさ', async () => {
+  const { frame, doc, win } = await openApp();
+  try {
+    const $ = (id) => doc.getElementById(id);
+    const fc = BUILTIN_PRESETS[0];
+    const lines = [];
+    for (const k of [0.4, 2.5]) {
+      chooseFile(doc, win, await photoFile(win, k));
+      await waitFor(() => $('status').textContent === '300×200' && !$('saveButton').disabled, '読み込み完了');
+      // 切：固定の値
+      setToggle(doc, win, false);
+      presetButton(doc, fc.name).click();
+      await nextFrame(win);
+      const fixedMedian = await previewMedian(doc);
+      assertEqual(Number(exposureSlider(doc).value), fc.params.exposure, '切のときの露出');
+      // 入：自動の足し引き
+      setToggle(doc, win, true);
+      await nextFrame(win);
+      await nextFrame(win);
+      const ex = Number(exposureSlider(doc).value);
+      const m = await previewMedian(doc);
+      const offset = Math.round((ex - fc.params.exposure) * 100) / 100;
+      lines.push(`${k} 倍：中央値 ${fixedMedian.toFixed(1)}→${m.toFixed(1)}、露出 ${ex}（${offset >= 0 ? '+' : ''}${offset} 段）`);
+      if (k < 1) assert(offset > 0, `暗い写真で露出が上がらない（${offset}）`);
+      else assert(offset < 0, `明るい写真で露出が下がらない（${offset}）`);
+      assert(Math.abs(offset) <= 1.5 + 1e-9, '±1.5 段を超えた');
+      assert(Math.abs(offset) >= 1.5 - 1e-9 || Math.abs(m - fc.target) <= 15, `中央値 ${m} が 95±15 の外で、端でもない`);
+      // 値の表示も自動の値
+      const shown = exposureSlider(doc).closest('.slider').querySelector('.value').textContent;
+      assertEqual(shown, (ex > 0 ? '+' : '') + ex.toFixed(2), '露出の値の表示');
+      // 切ると固定の値に戻る
+      setToggle(doc, win, false);
+      assertEqual(Number(exposureSlider(doc).value), fc.params.exposure, '切ると固定の露出に戻る');
+      setToggle(doc, win, true);
+      assertEqual(Number(exposureSlider(doc).value), ex, '入に戻すと同じ自動の値');
+    }
+    note(lines.join(' / '));
+
+    // 露出のスライダーを手で動かせる → プレビューが変わる
+    const s = exposureSlider(doc);
+    const m0 = await previewMedian(doc);
+    s.value = String(Number(s.value) + 0.5);
+    s.dispatchEvent(new win.Event('input', { bubbles: true }));
+    await nextFrame(win);
+    await nextFrame(win);
+    const m1 = await previewMedian(doc);
+    assert(m1 > m0 + 3, `露出を手で上げても明るくならない（${m0.toFixed(1)}→${m1.toFixed(1)}）`);
+
+    // 保存（元の大きさ）にも同じ露出：保存した写真の中央値がプレビューとほぼ同じ
+    win.navigator.canShare = () => false;
+    let downloaded = null;
+    win.HTMLAnchorElement.prototype.click = function () { downloaded = { href: this.href }; };
+    $('saveButton').click();
+    await waitFor(() => !$('shareButton').hidden, '［共有］が出る');
+    $('shareButton').click();
+    await waitFor(() => downloaded, 'ダウンロード');
+    const bm = await createImageBitmap(await (await fetch(downloaded.href)).blob());
+    const saved = medianLuma(await readRegion(bm, 0, 0, 300, 200));
+    note(`保存した写真の中央値 ${saved.toFixed(1)} / プレビュー ${m1.toFixed(1)}`);
+    assertClose(saved, m1, 3, '保存とプレビューの明るさ');
+  } finally {
+    frame.remove();
+  }
+});
+
+test('自動補正（画面）：別のプリセットを押すと、手で動かした露出は捨てて「そのプリセットの値＋自動」になる', async () => {
+  const { frame, doc, win } = await openApp();
+  try {
+    const $ = (id) => doc.getElementById(id);
+    chooseFile(doc, win, await photoFile(win, 0.4));
+    await waitFor(() => $('status').textContent === '300×200' && !$('saveButton').disabled, '読み込み完了');
+    presetButton(doc, 'FIGHT CLUB WARM').click();
+    const warmAuto = Number(exposureSlider(doc).value);
+    presetButton(doc, 'FIGHT CLUB').click();
+    const fcAuto = Number(exposureSlider(doc).value);
+    // 手で動かす → 別のプリセット
+    const s = exposureSlider(doc);
+    s.value = '1.7';
+    s.dispatchEvent(new win.Event('input', { bubbles: true }));
+    presetButton(doc, 'FIGHT CLUB WARM').click();
+    assertEqual(Number(exposureSlider(doc).value), warmAuto, 'WARM の自動の値');
+    // 手で動かしてから自動補正を切る → そのプリセット（WARM）の固定の露出
+    s.value = '1.7';
+    s.dispatchEvent(new win.Event('input', { bubbles: true }));
+    const contrast = sliders(doc).find((x) => x.dataset.key === 'contrast');
+    contrast.value = '10';
+    contrast.dispatchEvent(new win.Event('input', { bubbles: true }));
+    setToggle(doc, win, false);
+    assertEqual(Number(exposureSlider(doc).value), BUILTIN_PRESETS[1].params.exposure, 'WARM の固定の露出に戻る');
+    assertEqual(Number(contrast.value), 10, '露出のほかのスライダーはそのまま');
+    setToggle(doc, win, true);
+    presetButton(doc, 'FIGHT CLUB').click();
+    assertEqual(Number(exposureSlider(doc).value), fcAuto, 'FIGHT CLUB の自動の値');
+    note(`暗い写真：FIGHT CLUB ${fcAuto}・WARM ${warmAuto}`);
+  } finally {
+    frame.remove();
+  }
+});
+
+test('自動補正（画面）：自分のプリセットは目標の明るさも保存し、別の写真で効く。目標の無い古いプリセットは固定の値のまま', async () => {
+  const KEY = 'fcphoto.presets.v1';
+  const saved = localStorage.getItem(KEY);
+  // 修正1 までの形（target が無い）の古いプリセット
+  localStorage.setItem(KEY, JSON.stringify([{ name: '古い', params: { ...BUILTIN_PRESETS[0].params, exposure: -0.8 } }]));
+  let app = null;
+  try {
+    app = await openApp();
+    const { doc, win } = app;
+    const $ = (id) => doc.getElementById(id);
+    chooseFile(doc, win, await photoFile(win, 1));
+    await waitFor(() => $('status').textContent === '300×200' && !$('saveButton').disabled, '読み込み完了');
+    // 古いプリセット：自動補正が入でも保存した値のまま
+    presetButton(doc, '古い').click();
+    assertEqual(Number(exposureSlider(doc).value), -0.8, '古いプリセットの露出');
+    // 切・入を切り替えても変わらない
+    setToggle(doc, win, false);
+    setToggle(doc, win, true);
+    assertEqual(Number(exposureSlider(doc).value), -0.8, '切り替えても古いプリセットの露出のまま');
+
+    // 新しく保存：目標（いまの写真の加工後の中央値）が入る
+    presetButton(doc, 'FIGHT CLUB').click();
+    const s = exposureSlider(doc);
+    s.value = '-0.6';
+    s.dispatchEvent(new win.Event('input', { bubbles: true }));
+    await nextFrame(win);
+    await nextFrame(win);
+    const m = await previewMedian(doc);
+    $('addPreset').click();
+    $('presetName').value = '自分2';
+    $('nameOk').click();
+    const rows = JSON.parse(localStorage.getItem(KEY));
+    const mine = rows.find((r) => r.name === '自分2');
+    assert(mine && typeof mine.target === 'number', '目標が保存されていない');
+    assertClose(mine.target, m, 4, '目標＝保存したときの加工後の中央値');
+    assert(!('target' in rows.find((r) => r.name === '古い')), '古いプリセットに目標が足された');
+    // 同じ写真で当て直すと露出は動かない
+    presetButton(doc, 'FIGHT CLUB').click();
+    presetButton(doc, '自分2').click();
+    assertEqual(Number(exposureSlider(doc).value), -0.6, '同じ写真では保存した露出のまま');
+    // 暗い写真では露出が上がる
+    chooseFile(doc, win, await photoFile(win, 0.4, 'IMG_0003.JPG'));
+    await waitFor(() => $('status').textContent === '300×200' && !$('saveButton').disabled, '暗い写真の読み込み');
+    presetButton(doc, '自分2').click();
+    const ex = Number(exposureSlider(doc).value);
+    note(`自分2：目標 ${mine.target}、暗い写真の露出 ${ex}`);
+    assert(ex > -0.6, `暗い写真で自分のプリセットの露出が上がらない（${ex}）`);
+    // 古いプリセットを同じ名前で保存し直すと目標が入る
+    presetButton(doc, '古い').click();
+    $('addPreset').click();
+    $('presetName').value = '古い';
+    $('nameOk').click();
+    const again = JSON.parse(localStorage.getItem(KEY)).find((r) => r.name === '古い');
+    assert(typeof again.target === 'number', '保存し直しても目標が入らない');
+  } finally {
+    if (app) app.frame.remove();
+    if (saved === null) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, saved);
   }
 });
 

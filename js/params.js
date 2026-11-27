@@ -21,7 +21,8 @@ const COLORS = [
 ];
 
 const list = [
-  { key: 'exposure', label: '露出', min: -2, max: 2, step: 0.01, neutral: 0 },
+  // 露出の左の端は −3（明るさの自動補正で、プリセットの −1.15 から −1.5 段まで下げられるように）
+  { key: 'exposure', label: '露出', min: -3, max: 2, step: 0.01, neutral: 0 },
   { key: 'temperature', label: '色温度', min: -100, max: 100, step: 1, neutral: 0 },
   { key: 'tint', label: '色かぶり', min: -100, max: 100, step: 1, neutral: 0 },
   { key: 'contrast', label: 'コントラスト', min: -100, max: 100, step: 1, neutral: 0 },
@@ -102,10 +103,17 @@ export const FIGHT_CLUB_WARM = Object.freeze({
 });
 
 // 最初から入っているプリセット（画面の並び順）
+//   target：明るさの自動補正の目標（加工後の明るさの中央値、0〜255）。
+//   修正1 の値を、iPhone で OK をもらった写真に当てたときの中央値（FIGHT CLUB 94、WARM 101）に近い値
 export const BUILTIN_PRESETS = Object.freeze([
-  Object.freeze({ name: 'FIGHT CLUB', params: FIGHT_CLUB }),
-  Object.freeze({ name: 'FIGHT CLUB WARM', params: FIGHT_CLUB_WARM }),
+  Object.freeze({ name: 'FIGHT CLUB', params: FIGHT_CLUB, target: 95 }),
+  Object.freeze({ name: 'FIGHT CLUB WARM', params: FIGHT_CLUB_WARM, target: 100 }),
 ]);
+
+// 自動補正の目標として使える値か（0〜255 の数）
+export function isValidTarget(v) {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 255;
+}
 
 // 範囲外を範囲内に、足りない key・数でない値を neutral で埋める。知らない key は捨てる
 export function clampParams(p) {

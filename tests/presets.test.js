@@ -65,6 +65,26 @@ test('自分のプリセット：壊れた JSON でも空の一覧・おかし�
   assertEqual(listPresets().map((p) => p.name), ['new']);
 }));
 
+test('自分のプリセット：自動補正の目標（target）を一緒に保存する。無い・おかしい値は持たない', () => withCleanStorage(() => {
+  savePreset('t', NEUTRAL, 97.24);
+  savePreset('none', NEUTRAL);
+  savePreset('bad', NEUTRAL, 999);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify([
+    ...JSON.parse(localStorage.getItem(STORAGE_KEY)),
+    { name: 'str', params: NEUTRAL, target: '90' },
+    { name: 'nan', params: NEUTRAL, target: null },
+  ]));
+  const list = listPresets();
+  assertEqual(list.map((p) => p.name), ['t', 'none', 'bad', 'str', 'nan']);
+  assertEqual(list[0].target, 97.2, '小数1桁で保存');
+  for (const p of list.slice(1)) assert(!('target' in p), `目標が無いはずの「${p.name}」に目標がある`);
+  // 目標なしで上書きすると目標は消え、目標ありで上書きすると入る
+  savePreset('t', NEUTRAL);
+  assert(!('target' in listPresets()[0]), '目標なしの上書きで目標が残る');
+  savePreset('none', NEUTRAL, 80);
+  assertEqual(listPresets()[1].target, 80);
+}));
+
 test('自分のプリセット：空の名前・長すぎる名前は保存しない（日本語で知らせる）', () => withCleanStorage(() => {
   for (const bad of ['', '   ', 'あ'.repeat(31)]) {
     let msg = '';

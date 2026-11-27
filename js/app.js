@@ -1,8 +1,9 @@
 // 画面の操作をつなぐだけ（計算は持たない）
-import { PARAMS, NEUTRAL, BUILTIN_PRESETS } from './params.js';
+import { PARAMS, NEUTRAL, BUILTIN_PRESETS, clampParams, isValidTarget } from './params.js';
 import { createGrader } from './grader.js';
 import { exportFullRes } from './export.js';
 import { listPresets, savePreset, deletePreset } from './presets-store.js';
+import { createMeter } from './auto-exposure.js';
 
 const PREVIEW_LONG_SIDE = 2048;
 
@@ -32,6 +33,7 @@ const el = {
   fileInput: document.getElementById('fileInput'),
   pickLabel: document.getElementById('pickLabel'),
   presets: document.getElementById('presets'),
+  autoToggle: document.getElementById('autoToggle'),
   groupTabs: document.getElementById('groupTabs'),
   sliders: document.getElementById('sliders'),
   saveButton: document.getElementById('saveButton'),
@@ -52,6 +54,9 @@ const state = {
   fileName: '',
   params: { ...NEUTRAL },
   preset: null,       // 選んでいるプリセットの名前（スライダーを動かすと外れる）
+  base: null,         // 最後に当てたプリセット { name, params, target? }（スライダーを動かしても外れない。自動補正の切り替えで使う）
+  auto: true,         // 明るさの自動補正（初めは入）
+  meterOk: false,     // 自動補正のための小さな版を用意できたか
   scale: 1,
   busy: false,        // 読み込み中・保存の準備中
   output: null,       // 保存の準備ができた写真（File）
@@ -79,6 +84,37 @@ function friendly(e, fallback) {
 function getGrader() {
   if (!state.grader) state.grader = createGrader(el.preview);
   return state.grader;
+}
+
+let meter = null;
+function getMeter() {
+  if (!meter) meter = createMeter();
+  return meter;
+}
+
+// ---- 明るさの自動補正 ----
+
+// 自動補正が効くプリセットか（目標の明るさを持っている。修正1 までに保存した自分のプリセットは持っていない）
+function hasTarget(p) {
+  return !!p && isValidTarget(p.target);
+}
+
+// state.base（最後に当てたプリセット）の露出を基準に、自動で足し引きした露出を state.params に入れる。
+// 自動補正が切・目標が無いときは、プリセットの固定の露出にする
+function setExposureFromBase() {
+  const p = state.base;
+  if (!p) return;
+  const fixed = clampParams(p.params).exposure;
+  state.params.exposure = fixed;
+  if (!state.auto || !hasTarget(p) || !state.image) return;
+  try {
+    if (!state.meterOk) throw new Error('no meter');
+    const r = getMeter().solve({ ...state.params, exposure: fixed }, p.target);
+    state.params.exposure = r.exposure;
+  } catch {
+    state.params.exposure = fixed;
+    setStatus('明るさの自動補正ができませんでした（プリセットの値のまま当てました）');
+  }
 }
 
 function renderPreview() {
@@ -378,9 +414,15 @@ function confirmName() {
   }
   try {
     const overwrite = listPresets().some((p) => p.name === name);
-    savePreset(name, state.params);
+    // いまの写真に当てた結果の明るさの中央値を、自動補正の目標として一緒に保存する
+    let target;
+    try {
+      if (state.meterOk) target = getMeter().median(state.params);
+    } catch { target = undefined; /* 測れなくても値は保存する（自動補正は効かない） */ }
+    savePreset(name, state.params, target);
     closeNameDialog();
     state.preset = name;
+    state.base = listPresets().find((p) => p.name === name) || null;
     renderPresets();
     setStatus(overwrite ? `「${name}」を上書きしました` : `「${name}」を保存しました`);
   } catch (e) {
@@ -423,9 +465,12 @@ function selectPreset(name) {
   }
 }
 
+// プリセットを当てる：手で動かした値は捨てて「そのプリセットの値＋自動の足し引き（露出）」にする
 function applyPreset(p) {
   if (state.busy || !state.image) return;
+  state.base = p;
   state.params = { ...NEUTRAL, ...p.params };
+  setExposureFromBase();
   syncSliders();
   selectPreset(p.name);
   clearOutput();
@@ -442,6 +487,18 @@ function updateEnabled() {
   el.pickLabel.setAttribute('aria-disabled', state.busy ? 'true' : 'false');
   for (const b of el.presets.querySelectorAll('button')) b.disabled = off;
   for (const input of sliderInputs.values()) input.disabled = off;
+  el.autoToggle.disabled = state.busy;
+}
+
+// 自動補正の入・切：入にすると「プリセットの露出＋自動の足し引き」、切るとプリセットの固定の露出に戻す。
+// 露出のほかのスライダーはそのまま。プリセットを当てる前・目標の無いプリセットでは値を変えない
+function onAutoToggle() {
+  state.auto = el.autoToggle.checked;
+  if (state.busy || !state.image || !hasTarget(state.base)) return;
+  setExposureFromBase();
+  syncSliders();
+  clearOutput();
+  scheduleRender();
 }
 
 function setBusy(busy) {
@@ -501,6 +558,13 @@ async function loadFile(file) {
     }
     const { canvas, scale } = makePreviewSource(img);
     getGrader().setSource(canvas);
+    // 自動補正で明るさを測るための小さな版（用意できなくても、写真はふつうに使える）
+    try {
+      getMeter().setSource(canvas, img.naturalWidth, img.naturalHeight);
+      state.meterOk = true;
+    } catch {
+      state.meterOk = false;
+    }
     canvas.width = 0;
     canvas.height = 0;
 
@@ -594,6 +658,8 @@ el.fileInput.addEventListener('change', () => {
   el.fileInput.value = '';   // 同じ写真をもう一度選んでも読み込めるように
   loadFile(file);
 });
+el.autoToggle.checked = state.auto;
+el.autoToggle.addEventListener('change', onAutoToggle);
 el.saveButton.addEventListener('click', save);
 el.shareButton.addEventListener('click', share);
 document.getElementById('nameOk').addEventListener('click', confirmName);

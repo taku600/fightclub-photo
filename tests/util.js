@@ -23,6 +23,17 @@ export function patternRGBA(w, h, fn) {
   return a;
 }
 
+// 写真に似た模様（明るさの段階＋色の帯）。k で全体の明るさを変える（0.4 倍・2.5 倍の試験画像と同じ作り方）
+export function photoLikeRGBA(w, h, k) {
+  return patternRGBA(w, h, (x, y) => {
+    const t = (x / (w - 1)) * 0.7 + (y / (h - 1)) * 0.3;     // 0〜1
+    const v = 40 + 190 * t;                                    // 40〜230（中央値は 135 ほど）
+    const band = Math.min(3, Math.floor(y / (h / 4)));
+    const tint = [[1.08, 0.98, 0.9], [0.95, 1.0, 1.05], [1.15, 0.9, 0.8], [1, 1, 1]][band];
+    return tint.map((m) => Math.min(255, Math.round(v * m * k)));
+  });
+}
+
 export function solidRGBA(w, h, r, g, b) {
   return patternRGBA(w, h, () => [r, g, b]);
 }
