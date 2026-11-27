@@ -2,6 +2,7 @@
 import { PARAMS, NEUTRAL, BUILTIN_PRESETS } from './params.js';
 import { createGrader } from './grader.js';
 import { exportFullRes } from './export.js';
+import { listPresets, savePreset, deletePreset } from './presets-store.js';
 
 const PREVIEW_LONG_SIDE = 2048;
 
@@ -36,6 +37,11 @@ const el = {
   saveButton: document.getElementById('saveButton'),
   shareButton: document.getElementById('shareButton'),
   status: document.getElementById('status'),
+  nameDialog: document.getElementById('nameDialog'),
+  presetName: document.getElementById('presetName'),
+  nameError: document.getElementById('nameError'),
+  deleteDialog: document.getElementById('deleteDialog'),
+  deleteText: document.getElementById('deleteText'),
 };
 
 const state = {
@@ -286,8 +292,36 @@ function syncSliders() {
 
 // ---- プリセット ----
 
+const PRESET_LONG_PRESS_MS = 600;   // 自分のプリセットを長押しで削除の確認
+
 function allPresets() {
-  return BUILTIN_PRESETS.map((p) => ({ ...p, builtin: true }));
+  return [
+    ...BUILTIN_PRESETS.map((p) => ({ ...p, builtin: true })),
+    ...listPresets().map((p) => ({ ...p, builtin: false })),
+  ];
+}
+
+// 自分のプリセットのボタン：長押しで削除の確認。長押しのあとの「押した」は無視する
+function attachLongPress(button, preset) {
+  let timer = 0;
+  let fired = false;
+  const cancel = () => clearTimeout(timer);
+  button.addEventListener('pointerdown', () => {
+    fired = false;
+    cancel();
+    timer = setTimeout(() => {
+      fired = true;
+      openDeleteDialog(preset.name);
+    }, PRESET_LONG_PRESS_MS);
+  });
+  for (const type of ['pointerup', 'pointerleave', 'pointercancel']) button.addEventListener(type, cancel);
+  button.addEventListener('click', (e) => {
+    if (fired) {
+      fired = false;
+      e.stopImmediatePropagation();
+    }
+  }, true);
+  button.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
 function renderPresets() {
@@ -295,14 +329,83 @@ function renderPresets() {
   for (const p of allPresets()) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'preset' + (p.builtin ? ' builtin' : '');
+    b.className = 'preset' + (p.builtin ? ' builtin' : ' mine');
     b.dataset.preset = p.name;
     b.textContent = p.name;
     b.setAttribute('aria-pressed', state.preset === p.name ? 'true' : 'false');
+    if (!p.builtin) attachLongPress(b, p);
     b.addEventListener('click', () => applyPreset(p));
     el.presets.appendChild(b);
   }
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'preset add';
+  add.id = 'addPreset';
+  add.textContent = '＋';
+  add.setAttribute('aria-label', 'いまの調整をプリセットとして保存');
+  add.addEventListener('click', openNameDialog);
+  el.presets.appendChild(add);
   updateEnabled();
+}
+
+// ---- 自分のプリセット：名前を付けて保存・削除 ----
+
+function openNameDialog() {
+  if (state.busy || !state.image) return;
+  el.nameError.textContent = '';
+  el.presetName.value = '';
+  el.nameDialog.hidden = false;
+  el.presetName.focus();
+}
+
+function closeNameDialog() {
+  el.nameDialog.hidden = true;
+}
+
+function confirmName() {
+  const name = el.presetName.value.trim();
+  if (BUILTIN_PRESETS.some((p) => p.name === name)) {
+    el.nameError.textContent = '最初から入っているプリセットと同じ名前は使えません';
+    return;
+  }
+  try {
+    const overwrite = listPresets().some((p) => p.name === name);
+    savePreset(name, state.params);
+    closeNameDialog();
+    state.preset = name;
+    renderPresets();
+    setStatus(overwrite ? `「${name}」を上書きしました` : `「${name}」を保存しました`);
+  } catch (e) {
+    el.nameError.textContent = friendly(e, '保存できませんでした');
+  }
+}
+
+let deleteTarget = null;
+
+function openDeleteDialog(name) {
+  if (state.busy) return;
+  deleteTarget = name;
+  el.deleteText.textContent = `プリセット「${name}」を消しますか？`;
+  el.deleteDialog.hidden = false;
+}
+
+function closeDeleteDialog() {
+  deleteTarget = null;
+  el.deleteDialog.hidden = true;
+}
+
+function confirmDelete() {
+  const name = deleteTarget;
+  closeDeleteDialog();
+  if (!name) return;
+  try {
+    deletePreset(name);
+    if (state.preset === name) state.preset = null;
+    renderPresets();
+    setStatus(`「${name}」を消しました`);
+  } catch (e) {
+    setStatus(friendly(e, '消せませんでした'));
+  }
 }
 
 function selectPreset(name) {
@@ -485,3 +588,13 @@ el.fileInput.addEventListener('change', () => {
 });
 el.saveButton.addEventListener('click', save);
 el.shareButton.addEventListener('click', share);
+document.getElementById('nameOk').addEventListener('click', confirmName);
+document.getElementById('nameCancel').addEventListener('click', closeNameDialog);
+el.presetName.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.isComposing) {   // 日本語の変換中の Enter は除く
+    e.preventDefault();
+    confirmName();
+  }
+});
+document.getElementById('deleteOk').addEventListener('click', confirmDelete);
+document.getElementById('deleteCancel').addEventListener('click', closeDeleteDialog);

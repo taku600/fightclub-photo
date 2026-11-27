@@ -177,6 +177,82 @@ test('比較：長押し中は全体が元画像、指を離すと戻る', async
   }
 });
 
+// ---- 自分のプリセット（画面）----
+
+test('画面：自分のプリセットを［＋］で保存 → 呼び出し → 開き直しても残る → 長押しで削除', async () => {
+  const KEY = 'fcphoto.presets.v1';
+  const saved = localStorage.getItem(KEY);
+  localStorage.removeItem(KEY);
+  let app = null;
+  try {
+    app = await openWithPhoto();
+    let { doc, win } = app;
+    const $ = (id) => doc.getElementById(id);
+    // 値を変えてから［＋］→ 名前 → 保存
+    presetButton(doc, 'FIGHT CLUB WARM').click();
+    const ex = sliders(doc).find((x) => x.dataset.key === 'exposure');
+    ex.value = '-0.4';
+    ex.dispatchEvent(new win.Event('input', { bubbles: true }));
+    $('addPreset').click();
+    assert(!$('nameDialog').hidden, '名前の入力が出ない');
+    $('presetName').value = '';
+    $('nameOk').click();
+    assert(!$('nameDialog').hidden, '空の名前で閉じた');
+    assert($('nameError').textContent.length > 0, '空の名前の知らせが無い');
+    $('presetName').value = 'FIGHT CLUB';
+    $('nameOk').click();
+    assert(!$('nameDialog').hidden, '最初から入っているプリセットと同じ名前で保存できた');
+    $('presetName').value = '自分1';
+    $('nameOk').click();
+    assert($('nameDialog').hidden, '保存しても閉じない');
+    const mine = presetButton(doc, '自分1');
+    assert(mine, '自分のプリセットのボタンが出ない');
+    assertEqual(mine.getAttribute('aria-pressed'), 'true', '保存したプリセットが選ばれている');
+
+    // 別のプリセットに替えてから呼び出す
+    presetButton(doc, 'FIGHT CLUB').click();
+    presetButton(doc, '自分1').click();
+    assertEqual(Number(sliders(doc).find((x) => x.dataset.key === 'exposure').value), -0.4, '呼び出した露出');
+    assertEqual(Number(sliders(doc).find((x) => x.dataset.key === 'temperature').value), 30, '呼び出した色温度（WARM の値）');
+
+    // ページを閉じて開き直しても残る
+    app.frame.remove();
+    app = await openWithPhoto();
+    ({ doc, win } = app);
+    const again = presetButton(doc, '自分1');
+    assert(again, '開き直すと消えている');
+
+    // 最初から入っているプリセットは長押ししても消せない
+    const fc = presetButton(doc, 'FIGHT CLUB');
+    pointer(win, fc, 'pointerdown', 5, 5);
+    await sleep(800);
+    pointer(win, fc, 'pointerup', 5, 5);
+    assert(doc.getElementById('deleteDialog').hidden, 'FIGHT CLUB に削除の確認が出た');
+
+    // 長押し → 確認 →［やめる］で残る
+    pointer(win, again, 'pointerdown', 5, 5);
+    await sleep(800);
+    pointer(win, again, 'pointerup', 5, 5);
+    again.click();   // 指を離したときの「押した」は無視される
+    assert(!doc.getElementById('deleteDialog').hidden, '削除の確認が出ない');
+    assert(doc.getElementById('deleteText').textContent.includes('自分1'), '確認に名前が出ない');
+    doc.getElementById('deleteCancel').click();
+    assert(doc.getElementById('deleteDialog').hidden, '［やめる］で閉じない');
+    assert(presetButton(doc, '自分1'), '［やめる］なのに消えた');
+    // 長押し → ［消す］
+    pointer(win, presetButton(doc, '自分1'), 'pointerdown', 5, 5);
+    await sleep(800);
+    pointer(win, presetButton(doc, '自分1'), 'pointerup', 5, 5);
+    doc.getElementById('deleteOk').click();
+    assert(!presetButton(doc, '自分1'), '消えない');
+    assertEqual(localStorage.getItem(KEY), '[]', '端末の保存からも消える');
+  } finally {
+    if (app) app.frame.remove();
+    if (saved === null) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, saved);
+  }
+});
+
 test('スライダー：PARAMS の数だけスライダーができる', async () => {
   const { frame, doc } = await openApp();
   try {
