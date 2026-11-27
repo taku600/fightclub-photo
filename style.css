@@ -110,21 +110,24 @@ html, body {
 
 .presets {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   overflow-x: auto;
-  padding-bottom: 4px;
+  scrollbar-width: none;
 }
+.presets::-webkit-scrollbar { display: none; }
 
 .preset {
   flex: 0 0 auto;
   font: inherit;
+  font-size: 13px;
   font-weight: 300;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
   color: var(--fg);
   background: transparent;
   border: 1px solid var(--line);
   border-radius: 2px;
-  padding: 10px 14px;
+  padding: 10px 11px;
   cursor: pointer;
 }
 
@@ -220,12 +223,13 @@ html, body {
 
 /* スライダー：高さを決めておき、タブを替えても写真の大きさが変わらないようにする */
 .sliders {
-  height: 200px;
+  height: 220px;   /* スライダー4本（HSL は色の選択＋3本）がちょうど入る高さ */
   overflow-y: auto;
   overscroll-behavior: contain;
   margin-top: 6px;
-  padding-right: 2px;
+  scrollbar-width: none;
 }
+.sliders::-webkit-scrollbar { display: none; }
 .group[hidden], .slider[hidden] { display: none; }
 
 .hsl-colors {

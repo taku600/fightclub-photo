@@ -346,6 +346,14 @@ function renderPresets() {
   add.addEventListener('click', openNameDialog);
   el.presets.appendChild(add);
   updateEnabled();
+  // 選んでいるプリセットが列の外に隠れていたら見える所まで動かす
+  const selected = el.presets.querySelector('[aria-pressed="true"]');
+  if (selected) {
+    const r = selected.getBoundingClientRect();
+    const box = el.presets.getBoundingClientRect();
+    if (r.right > box.right) el.presets.scrollLeft += r.right - box.right;
+    else if (r.left < box.left) el.presets.scrollLeft -= box.left - r.left;
+  }
 }
 
 // ---- 自分のプリセット：名前を付けて保存・削除 ----
